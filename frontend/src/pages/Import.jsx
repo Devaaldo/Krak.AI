@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
-import { H, Markdown } from "../lib/ui";
-import { s } from "../lib/style";
-import { predictImage, generateReport, askAdvisor } from "../lib/api";
+import { H, Markdown, StatusIcon } from "../lib/ui";
+import { s, useApp } from "../lib/style";
+import { predictImage, generateReport, askAdvisor, validateImageFile } from "../lib/api";
 
 const THRESHOLD = 70;
 
@@ -60,8 +60,17 @@ const ImportPage = () => {
 	const [advTyping, setAdvTyping] = useState(false);
 	const [advCiteOpen, setAdvCiteOpen] = useState(null);
 
+	const { health } = useApp();
+	const genaiOff = health && !health.genai_text;
+
 	const mounted = useRef(true);
 	useEffect(() => () => (mounted.current = false), []);
+
+	const rejectFile = (msg) => {
+		setResult(null);
+		setErrorMsg(msg);
+		setStage("error");
+	};
 
 	const analyzeFile = async (file, previewSrc) => {
 		setStage("loading");
@@ -73,6 +82,7 @@ const ImportPage = () => {
 		else {
 			const rd = new FileReader();
 			rd.onload = () => mounted.current && setUserSrc(rd.result);
+			rd.onerror = () => mounted.current && setUserSrc(null);
 			rd.readAsDataURL(file);
 		}
 		try {
@@ -89,14 +99,20 @@ const ImportPage = () => {
 
 	const onFilePick = (e) => {
 		const f = e.target.files && e.target.files[0];
-		if (f) analyzeFile(f);
+		if (!f) return;
+		const err = validateImageFile(f);
+		if (err) rejectFile(err);
+		else analyzeFile(f);
 	};
 
 	const onDrop = (e) => {
 		e.preventDefault();
 		setDrag(false);
 		const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-		if (f && f.type.startsWith("image/")) analyzeFile(f);
+		if (!f) return;
+		const err = validateImageFile(f);
+		if (err) rejectFile(err);
+		else analyzeFile(f);
 	};
 
 	const runSample = async (kind) => {
@@ -134,12 +150,12 @@ const ImportPage = () => {
 	};
 
 	const downloadReport = () => {
-		const blob = new Blob([repMd], { type: "text/markdown" });
+		const url = URL.createObjectURL(new Blob([repMd], { type: "text/markdown" }));
 		const a = document.createElement("a");
-		a.href = URL.createObjectURL(blob);
+		a.href = url;
 		a.download = "laporan-inspeksi-krakai.md";
+		a.addEventListener("click", () => setTimeout(() => URL.revokeObjectURL(url), 0), { once: true });
 		a.click();
-		setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 	};
 
 	const advSend = async (text) => {
@@ -251,6 +267,7 @@ const ImportPage = () => {
 								<div style={s("background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px;box-shadow:var(--shadow-sm)")}>
 									<div style={s("display:flex;align-items:center;gap:11px")}>
 										<span style={{ ...s("width:12px;height:12px;border-radius:50%"), background: dotColor, boxShadow: `0 0 0 4px ${dotHalo}` }}></span>
+										<StatusIcon kind={uncertain ? "uncertain" : pos ? "crack" : "safe"} color={dotColor} size={18} />
 										<div style={s("font-weight:700;font-size:19px;color:var(--text);letter-spacing:-.01em")}>{uncertain ? "Indikasi retak (ragu)" : pos ? "Retak terdeteksi" : "Tidak ada retak"}</div>
 										<div style={{ ...s("margin-left:auto;font:700 27px 'IBM Plex Sans';letter-spacing:-.02em"), color: dotColor }}>{Math.round(conf)}<span style={{ fontSize: "15px" }}>%</span></div>
 									</div>
@@ -286,7 +303,11 @@ const ImportPage = () => {
 									{stage === "result" ? (
 										<>
 											<p style={s("margin:0 0 14px;font-size:13.5px;line-height:1.55;color:var(--muted)")}>Rangkum hasil deteksi ini menjadi laporan Markdown siap unduh.</p>
-											<H as="button" onClick={genReport} style="width:100%;background:var(--primary);color:var(--on-primary);border:0;font-weight:600;font-size:14px;padding:12px;border-radius:11px" hover="filter:brightness(1.05)">Buat laporan</H>
+											{genaiOff ? (
+												<div style={s("font:500 12px 'IBM Plex Mono';color:var(--warning-ink);background:var(--warning-soft);border:1px solid var(--warning-border);border-radius:10px;padding:10px 12px")}>Fitur AI belum aktif di server.</div>
+											) : (
+												<button onClick={genReport} style={s("width:100%;background:var(--primary);color:var(--on-primary);border:0;font-weight:600;font-size:14px;padding:12px;border-radius:11px")}>Buat laporan</button>
+											)}
 										</>
 									) : (
 										<p style={s("margin:0;font-size:13.5px;line-height:1.55;color:var(--faint)")}>Analisis sebuah gambar terlebih dahulu — tombol laporan aktif setelah ada hasil.</p>
@@ -379,10 +400,14 @@ const ImportPage = () => {
 									</div>
 								)}
 							</div>
-							<div style={s("display:flex;gap:8px;padding:12px 14px;border-top:1px solid var(--border)")}>
-								<input type="text" value={advInput} onChange={(e) => setAdvInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && advInput.trim()) advSend(advInput.trim()); }} placeholder="Tulis pertanyaan…" aria-label="Pertanyaan untuk Advisor" style={s("flex:1;min-width:0;background:var(--surface-2);border:1px solid var(--border);border-radius:11px;padding:11px 14px;font-size:13.5px;color:var(--text);outline:none")} />
-								<H as="button" onClick={() => { if (advInput.trim()) advSend(advInput.trim()); }} aria-label="Kirim" style="width:42px;height:42px;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:var(--primary);color:var(--on-primary);border:0;border-radius:11px" hover="filter:brightness(1.05)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"></path></svg></H>
-							</div>
+							{genaiOff ? (
+								<div style={s("padding:12px 14px;border-top:1px solid var(--border);font:500 12px 'IBM Plex Mono';color:var(--warning-ink);text-align:center")}>Advisor nonaktif — fitur AI belum aktif di server.</div>
+							) : (
+								<div style={s("display:flex;gap:8px;padding:12px 14px;border-top:1px solid var(--border)")}>
+									<input type="text" value={advInput} onChange={(e) => setAdvInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && advInput.trim()) advSend(advInput.trim()); }} placeholder="Tulis pertanyaan…" aria-label="Pertanyaan untuk Advisor" style={s("flex:1;min-width:0;background:var(--surface-2);border:1px solid var(--border);border-radius:11px;padding:11px 14px;font-size:13.5px;color:var(--text);outline:none")} />
+									<H as="button" onClick={() => { if (advInput.trim()) advSend(advInput.trim()); }} aria-label="Kirim" style="width:42px;height:42px;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:var(--primary);color:var(--on-primary);border:0;border-radius:11px" hover="filter:brightness(1.05)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"></path></svg></H>
+								</div>
+							)}
 						</div>
 
 						<div style={s("display:flex;align-items:flex-start;gap:8px;background:var(--warning-soft);border:1px solid var(--warning-border);border-radius:12px;padding:11px 13px")}>
