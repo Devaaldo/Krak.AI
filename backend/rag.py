@@ -8,6 +8,7 @@ hanya dari konteks + sertakan citations (nama file sumber).
 Index & embedding di-build *lazily* saat pertama dipakai supaya import murah dan
 endpoint CV inti tetap jalan tanpa dependency GenAI ter-load.
 """
+
 import functools
 import glob
 import os
