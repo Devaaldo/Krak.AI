@@ -43,6 +43,37 @@ export function H({ as = "div", style, hover, children, onMouseEnter, onMouseLea
 	);
 }
 
+/**
+ * Ikon status deteksi — memberi isyarat NON-warna (bentuk) untuk aksesibilitas
+ * agar Positive/Negative/ragu bisa dibedakan tanpa mengandalkan warna saja.
+ * kind: "safe" | "crack" | "uncertain".
+ */
+export function StatusIcon({ kind, color, size = 16 }) {
+	const common = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: color, strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true };
+	if (kind === "safe") {
+		return (
+			<svg {...common}>
+				<path d="M20 6L9 17l-5-5"></path>
+			</svg>
+		);
+	}
+	if (kind === "uncertain") {
+		return (
+			<svg {...common}>
+				<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path>
+				<path d="M12 9v4M12 17h.01"></path>
+			</svg>
+		);
+	}
+	// crack / positive
+	return (
+		<svg {...common}>
+			<circle cx="12" cy="12" r="9"></circle>
+			<path d="M12 8v4M12 16h.01"></path>
+		</svg>
+	);
+}
+
 /** Lightweight Markdown renderer matching the prototype's _md(). */
 export function Markdown({ text }) {
 	const blocks = String(text).split(/\n\n+/);
