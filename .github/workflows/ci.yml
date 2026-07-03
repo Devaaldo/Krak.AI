@@ -23,6 +23,8 @@ jobs:
           pip install -r requirements.txt -r requirements-dev.txt
       - name: Lint (ruff)
         run: ruff check .
+      - name: Format check (ruff)
+        run: ruff format --check .
       - name: Test (pytest)
         run: pytest -q
 
@@ -42,5 +44,7 @@ jobs:
         run: npm ci
       - name: Lint
         run: npm run lint
+      - name: Test
+        run: npm run test
       - name: Build
         run: npm run build

@@ -10,6 +10,7 @@ Agent memutuskan tool mana yang dipanggil berdasarkan pertanyaan pengguna, dan
 dapat mengingat percakapan (chat history). Tools di-bind ke gambar per-request
 lewat closure supaya agent bisa "melihat" gambar yang sedang dibahas.
 """
+
 from llm import LLMNotConfigured, get_chat_llm, text_llm_available
 
 AGENT_SYSTEM = (
