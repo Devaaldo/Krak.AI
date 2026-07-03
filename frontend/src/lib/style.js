@@ -19,13 +19,15 @@ export function s(css) {
 	return out;
 }
 
-/** App-wide UI context: theme (light/dark) + isMobile flag. */
+/** App-wide UI context: theme (light/dark) + isMobile flag + backend health. */
 export const AppContext = createContext({
 	theme: "light",
 	isLight: true,
 	isDark: false,
 	toggleTheme: () => {},
 	isMobile: false,
+	// health: null = belum dicek; {reachable, genai_text, genai_vision}
+	health: null,
 });
 
 export const useApp = () => useContext(AppContext);
