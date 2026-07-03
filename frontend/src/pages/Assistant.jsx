@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { H, Markdown } from "../lib/ui";
-import { s } from "../lib/style";
-import { runAgent } from "../lib/api";
+import { s, useApp } from "../lib/style";
+import { runAgent, validateImageFile } from "../lib/api";
 
 // Gambar contoh (canvas) untuk pill "Analisis foto ini" — dikirim ke /agent sungguhan.
 function demoCrackCanvas() {
@@ -44,6 +44,8 @@ const Assistant = () => {
 	const [attachFile, setAttachFile] = useState(null);
 	const [attachPreview, setAttachPreview] = useState(null);
 	const mounted = useRef(true);
+	const { health } = useApp();
+	const genaiOff = health && !health.genai_text;
 
 	useEffect(() => () => (mounted.current = false), []);
 
@@ -74,12 +76,17 @@ const Assistant = () => {
 
 	const onFilePick = (e) => {
 		const f = e.target.files && e.target.files[0];
-		if (f) {
-			setAttachFile(f);
-			const rd = new FileReader();
-			rd.onload = () => mounted.current && setAttachPreview(rd.result);
-			rd.readAsDataURL(f);
+		if (!f) return;
+		const err = validateImageFile(f);
+		if (err) {
+			setMsgs((prev) => [...prev, { role: "error", text: err }]);
+			return;
 		}
+		setAttachFile(f);
+		const rd = new FileReader();
+		rd.onload = () => mounted.current && setAttachPreview(rd.result);
+		rd.onerror = () => mounted.current && setAttachPreview(null);
+		rd.readAsDataURL(f);
 	};
 
 	const sendDemoPhoto = async () => {
@@ -109,11 +116,15 @@ const Assistant = () => {
 									<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"></rect><circle cx="12" cy="5" r="2"></circle><path d="M12 7v4M8 16h.01M16 16h.01"></path></svg>
 								</div>
 								<div><div style={s("font-weight:600;font-size:16.5px;color:var(--text)")}>Mulai percakapan</div><div style={s("color:var(--muted);font-size:14px;margin-top:5px;max-width:400px")}>Lampirkan foto beton untuk dianalisis, atau tanya soal standar &amp; penanganan retak. Agent akan memanggil tools sesuai kebutuhan.</div></div>
-								<div style={s("display:flex;flex-wrap:wrap;gap:8px;justify-content:center")}>
-									<H as="button" onClick={sendDemoPhoto} style="background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:100px;padding:9px 15px;font:500 13px 'IBM Plex Sans';color:var(--primary-ink)" hover="filter:brightness(.97)">Analisis foto ini 📎</H>
-									<H as="button" onClick={() => send("Apa saja jenis-jenis retak beton?", null)} style="background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:100px;padding:9px 15px;font:500 13px 'IBM Plex Sans';color:var(--primary-ink)" hover="filter:brightness(.97)">Jenis-jenis retak beton?</H>
-									<H as="button" onClick={() => send("Kapan saya harus eskalasi ke engineer?", null)} style="background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:100px;padding:9px 15px;font:500 13px 'IBM Plex Sans';color:var(--primary-ink)" hover="filter:brightness(.97)">Kapan harus eskalasi?</H>
-								</div>
+								{genaiOff ? (
+									<div style={s("font:500 12.5px 'IBM Plex Mono';color:var(--warning-ink);background:var(--warning-soft);border:1px solid var(--warning-border);border-radius:12px;padding:11px 14px;max-width:400px")}>Asisten nonaktif — fitur AI belum aktif di server.</div>
+								) : (
+									<div style={s("display:flex;flex-wrap:wrap;gap:8px;justify-content:center")}>
+										<H as="button" onClick={sendDemoPhoto} style="background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:100px;padding:9px 15px;font:500 13px 'IBM Plex Sans';color:var(--primary-ink)" hover="filter:brightness(.97)">Analisis foto ini 📎</H>
+										<H as="button" onClick={() => send("Apa saja jenis-jenis retak beton?", null)} style="background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:100px;padding:9px 15px;font:500 13px 'IBM Plex Sans';color:var(--primary-ink)" hover="filter:brightness(.97)">Jenis-jenis retak beton?</H>
+										<H as="button" onClick={() => send("Kapan saya harus eskalasi ke engineer?", null)} style="background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:100px;padding:9px 15px;font:500 13px 'IBM Plex Sans';color:var(--primary-ink)" hover="filter:brightness(.97)">Kapan harus eskalasi?</H>
+									</div>
+								)}
 							</div>
 						)}
 
@@ -158,9 +169,9 @@ const Assistant = () => {
 						)}
 						<div style={s("display:flex;gap:8px;align-items:center")}>
 							<H as="label" htmlFor="agFile" aria-label="Lampirkan gambar" style="width:44px;height:44px;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:var(--surface-2);border:1px solid var(--border);border-radius:11px;color:var(--text-2);cursor:pointer" hover="border-color:var(--primary-border);color:var(--primary-ink)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg></H>
-							<input type="file" id="agFile" accept="image/*" onChange={onFilePick} style={{ display: "none" }} />
-							<input type="text" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (input.trim() || attachFile)) send(input.trim(), attachFile, attachPreview); }} placeholder="Tulis pesan… (Enter untuk kirim)" aria-label="Pesan untuk asisten" style={s("flex:1;min-width:0;background:var(--surface-2);border:1px solid var(--border);border-radius:11px;padding:12px 15px;font-size:14px;color:var(--text);outline:none;height:44px")} />
-							<H as="button" onClick={() => { if (input.trim() || attachFile) send(input.trim(), attachFile, attachPreview); }} aria-label="Kirim" style="width:44px;height:44px;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:var(--primary);color:var(--on-primary);border:0;border-radius:11px" hover="filter:brightness(1.05)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"></path></svg></H>
+							<input type="file" id="agFile" accept="image/*" onChange={onFilePick} disabled={genaiOff} style={{ display: "none" }} />
+							<input type="text" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (!genaiOff && e.key === "Enter" && (input.trim() || attachFile)) send(input.trim(), attachFile, attachPreview); }} disabled={genaiOff} placeholder={genaiOff ? "Fitur AI belum aktif di server" : "Tulis pesan… (Enter untuk kirim)"} aria-label="Pesan untuk asisten" style={s("flex:1;min-width:0;background:var(--surface-2);border:1px solid var(--border);border-radius:11px;padding:12px 15px;font-size:14px;color:var(--text);outline:none;height:44px")} />
+							<H as="button" onClick={() => { if (!genaiOff && (input.trim() || attachFile)) send(input.trim(), attachFile, attachPreview); }} disabled={genaiOff} aria-label="Kirim" style="width:44px;height:44px;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:var(--primary);color:var(--on-primary);border:0;border-radius:11px" hover="filter:brightness(1.05)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"></path></svg></H>
 						</div>
 						<div style={s("display:flex;align-items:center;gap:6px;margin-top:9px")}><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--warning-ink)" strokeWidth="2" strokeLinecap="round"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path></svg><span style={s("font-size:11.5px;color:var(--faint)")}>Hasil AI untuk triase awal — bukan pengganti inspeksi engineer berlisensi.</span></div>
 					</div>
