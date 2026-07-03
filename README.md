@@ -1,5 +1,7 @@
 # Krak.AI — Real-Time Surface Crack Detection with Wavelet-CNN
 
+[![CI](https://github.com/Devaaldo/Krak.AI/actions/workflows/ci.yml/badge.svg)](https://github.com/Devaaldo/Krak.AI/actions/workflows/ci.yml)
+
 A full-stack web application for detecting surface cracks on concrete and structural surfaces using Discrete Wavelet Transform (DWT) preprocessing and a lightweight CNN architecture, with real-time inference via webcam and Grad-CAM visual explanations.
 
 ## Live Demo
