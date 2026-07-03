@@ -59,3 +59,5 @@ logs/
 lint_output.txt
 *.excalidraw
 notebook_content.txt
+# Bundled design prototype export (referensi lokal, bukan sumber build)
+Krak.AI.html

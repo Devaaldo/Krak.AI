@@ -137,8 +137,13 @@ Konfigurasi: lihat [`backend/.env.example`](backend/.env.example).
 
 ### Prerequisites
 
-- Python 3.10+
-- Node.js 18+
+- Python 3.11+
+- Node.js 20+
+
+> **Two `requirements.txt` on purpose:** `backend/requirements.txt` is the API server env
+> (headless OpenCV + the GenAI stack: LangChain, FAISS, sentence-transformers, slowapi).
+> The root `requirements.txt` is the notebook / data-science env (GUI OpenCV, pandas,
+> scikit-learn, matplotlib). Use the backend one to run the server.
 
 ### Backend
 
@@ -147,7 +152,7 @@ cd backend
 python -m venv .venv
 .venv\Scripts\activate        # Windows
 source .venv/bin/activate     # Linux / macOS
-pip install -r ../requirements.txt
+pip install -r requirements.txt          # add -r requirements-dev.txt to run tests
 uvicorn main:app --reload --port 8000
 ```
 
