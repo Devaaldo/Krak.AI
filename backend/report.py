@@ -5,6 +5,7 @@ Mengubah hasil deteksi CNN (label, confidence, metadata) menjadi laporan inspeks
 terstruktur dalam Markdown, di-grounding ke knowledge base lewat RAG supaya
 rekomendasi konsisten dengan basis pengetahuan teknik retak.
 """
+
 from llm import LLMNotConfigured, get_chat_llm, text_llm_available
 from rag import retrieve, _format_context
 
