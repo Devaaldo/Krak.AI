@@ -181,13 +181,29 @@ After deploying, allow the frontend origin on the backend by setting the `FRONTE
 
 ## API Endpoints
 
-| Method    | Endpoint   | Description                                         |
-|-----------|------------|-----------------------------------------------------|
-| POST      | /predict   | Upload image, returns label + confidence + Grad-CAM |
-| WebSocket | /ws        | Stream frames, receive real-time predictions         |
-| GET       | /          | Health check                                         |
+| Method    | Endpoint   | Rate limit | Description                                                        |
+|-----------|------------|-----------|--------------------------------------------------------------------|
+| POST      | `/predict` | 30/min    | Upload image → label + confidence + Grad-CAM (+ VLM 2nd opinion)   |
+| WebSocket | `/ws`      | —         | Stream webcam frames, receive real-time predictions                |
+| POST      | `/advisor` | 15/min    | RAG Q&A over the knowledge base, returns answer + citations        |
+| POST      | `/report`  | 10/min    | Generate a Markdown inspection report from a detection result      |
+| POST      | `/agent`   | 10/min    | Multimodal tool-calling agent (text + image)                       |
+| GET       | `/`        | —         | Health check + GenAI availability (`genai_text`, `genai_vision`)   |
+
+The GenAI endpoints (`/advisor`, `/report`, `/agent`) return `503` if `GEMINI_API_KEY`
+is unset and `502` if the LLM quota is exhausted or the provider errors.
 
 ## Dataset
 
-Training was performed on the [Surface Crack Detection Dataset](https://www.kaggle.com/datasets/arunrk7/surface-crack-detection) from Kaggle, containing 40,000 images of concrete surfaces (20,000 positive, 20,000 negative). Split 70/15/15 for train/val/test.
+Training was performed on the [Surface Crack Detection Dataset](https://www.kaggle.com/datasets/arunrk7/surface-crack-detection) from Kaggle, containing 40,000 images of concrete surfaces (20,000 positive, 20,000 negative). Split 70/15/15 for train/val/test. A handful of these real images are bundled in `frontend/public/samples/` and used for the app's "try an example" buttons and hero visuals.
+
+## Contributing
+
+Contributions are welcome. See **[CONTRIBUTING.md](CONTRIBUTING.md)** for local setup,
+the checks CI runs (ruff + pytest for the backend; eslint + vitest + build for the
+frontend), and our Conventional Commits + PR conventions.
+
+## License
+
+Released under the terms in [LICENSE](LICENSE).
 
