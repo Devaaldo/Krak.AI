@@ -10,6 +10,13 @@ const WS_URL =
 // Selaras dengan MAX_FILE_SIZE backend (20 MB).
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 
+/** Ambil gambar dari URL (mis. contoh di /samples) dan bungkus jadi File untuk diunggah. */
+export async function urlToFile(url, filename = "sample.jpg") {
+	const res = await fetch(url);
+	const blob = await res.blob();
+	return new File([blob], filename, { type: blob.type || "image/jpeg" });
+}
+
 /**
  * Validasi gambar sebelum diunggah — cegah bandwidth/memori terbuang untuk file
  * yang pasti ditolak backend. Return string error, atau null jika valid.
@@ -38,9 +45,13 @@ async function fetchWithTimeout(url, opts = {}, ms = 45000) {
 		return await fetch(url, { ...opts, signal: controller.signal });
 	} catch (e) {
 		if (e.name === "AbortError") {
-			throw new Error("Server mungkin sedang menyala (hingga ~30 detik). Coba lagi sebentar lagi.");
+			throw new Error(
+				"Server mungkin sedang menyala (hingga ~30 detik). Coba lagi sebentar lagi.",
+			);
 		}
-		throw new Error("Tidak dapat terhubung ke server. Periksa koneksi atau coba lagi.");
+		throw new Error(
+			"Tidak dapat terhubung ke server. Periksa koneksi atau coba lagi.",
+		);
 	} finally {
 		clearTimeout(timer);
 	}
@@ -50,10 +61,15 @@ async function errMsg(res) {
 	try {
 		const data = await res.json();
 		if (res.status === 503) {
-			return data.detail || "Fitur AI belum dikonfigurasi di server (GEMINI_API_KEY).";
+			return (
+				data.detail ||
+				"Fitur AI belum dikonfigurasi di server (GEMINI_API_KEY)."
+			);
 		}
 		if (res.status === 429) {
-			return data.detail || "Batas permintaan tercapai — coba lagi sebentar lagi.";
+			return (
+				data.detail || "Batas permintaan tercapai — coba lagi sebentar lagi."
+			);
 		}
 		return data.detail || `Server error: ${res.status}`;
 	} catch {
@@ -65,7 +81,8 @@ async function errMsg(res) {
 export async function checkHealth() {
 	try {
 		const res = await fetchWithTimeout(`${API_URL}/`, {}, 45000);
-		if (!res.ok) return { reachable: false, genai_text: false, genai_vision: false };
+		if (!res.ok)
+			return { reachable: false, genai_text: false, genai_vision: false };
 		const data = await res.json();
 		return {
 			reachable: true,
@@ -81,7 +98,10 @@ export async function checkHealth() {
 export async function predictImage(file) {
 	const form = new FormData();
 	form.append("file", file);
-	const res = await fetchWithTimeout(`${API_URL}/predict`, { method: "POST", body: form });
+	const res = await fetchWithTimeout(`${API_URL}/predict`, {
+		method: "POST",
+		body: form,
+	});
 	if (!res.ok) throw new Error(await errMsg(res));
 	return res.json();
 }
@@ -90,7 +110,10 @@ export async function askAdvisor(question, detectionContext) {
 	const res = await fetchWithTimeout(`${API_URL}/advisor`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
-		body: JSON.stringify({ question, detection_context: detectionContext || null }),
+		body: JSON.stringify({
+			question,
+			detection_context: detectionContext || null,
+		}),
 	});
 	if (!res.ok) throw new Error(await errMsg(res));
 	return res.json();
@@ -111,7 +134,10 @@ export async function runAgent({ message, file, history }) {
 	form.append("message", message);
 	form.append("history", JSON.stringify(history || []));
 	if (file) form.append("file", file);
-	const res = await fetchWithTimeout(`${API_URL}/agent`, { method: "POST", body: form });
+	const res = await fetchWithTimeout(`${API_URL}/agent`, {
+		method: "POST",
+		body: form,
+	});
 	if (!res.ok) throw new Error(await errMsg(res));
 	return res.json();
 }
