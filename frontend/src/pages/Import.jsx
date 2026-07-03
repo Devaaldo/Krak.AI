@@ -1,130 +1,140 @@
 import React, { useState, useRef, useEffect } from "react";
 import { H, Markdown } from "../lib/ui";
 import { s } from "../lib/style";
+import { predictImage, generateReport, askAdvisor } from "../lib/api";
 
 const THRESHOLD = 70;
 
-const SAMPLES = {
-	crack: { label: "Positive", conf: 96, latency: 42 },
-	safe: { label: "Negative", conf: 99, latency: 41 },
-	hair: { label: "Positive", conf: 68, latency: 47 },
-	user: { label: "Positive", conf: 87, latency: 44 },
-};
+// --- Generator gambar contoh (canvas) supaya "coba contoh" tetap memakai backend nyata. ---
+function sampleCanvas(kind) {
+	const c = document.createElement("canvas");
+	c.width = 256;
+	c.height = 160;
+	const x = c.getContext("2d");
+	x.fillStyle = "#b9b2a6";
+	x.fillRect(0, 0, 256, 160);
+	for (let i = 0; i < 1600; i++) {
+		x.fillStyle = "rgba(60,55,45," + Math.random() * 0.14 + ")";
+		x.fillRect(Math.random() * 256, Math.random() * 160, 1.8, 1.8);
+	}
+	if (kind !== "safe") {
+		const w = kind === "hair" ? 1.1 : 2.6;
+		x.strokeStyle = "#241f19";
+		x.lineWidth = w;
+		x.lineCap = "round";
+		x.beginPath();
+		x.moveTo(150, 6);
+		x.bezierCurveTo(132, 52, 168, 88, 140, 128);
+		x.bezierCurveTo(128, 150, 138, 156, 130, 160);
+		x.stroke();
+		x.lineWidth = w * 0.5;
+		x.beginPath();
+		x.moveTo(140, 90);
+		x.quadraticCurveTo(180, 100, 206, 96);
+		x.stroke();
+	}
+	return c;
+}
 
-const ADV_REPLIES = [
-	{
-		text: "Retak umumnya dianggap **struktural** bila lebarnya melebihi **0,3 mm**, terus melebar, atau muncul pada elemen pemikul beban (kolom, balok, pelat). Retak diagonal pada kolom dan retak lentur di tengah bentang balok perlu perhatian khusus.",
-		cites: [
-			{ name: "ACI-224R.pdf · §2.3", snippet: '"Crack widths exceeding 0.3 mm in aggressive environments may require corrective measures…"' },
-			{ name: "SNI-2847:2019", snippet: '"Batasan lebar retak untuk beton struktural pada kondisi layan mengikuti kelas paparan lingkungan…"' },
-		],
-	},
-	{
-		text: "Gunakan **crack gauge** (kartu pembanding) atau **crack microscope** untuk presisi 0,05 mm. Ukur pada titik terlebar, catat lokasi + orientasi, dan ulangi pengukuran berkala di titik yang sama untuk memantau perkembangan.",
-		cites: [{ name: "ACI-224.1R.pdf · §4", snippet: '"Causes, evaluation, and repair of cracks — measurement methods include comparator cards and optical microscopes…"' }],
-	},
-];
-
-function buildReportMd(sample) {
-	const sm = SAMPLES[sample] || SAMPLES.crack;
-	const pos = sm.label === "Positive";
-	return [
-		"## Laporan Inspeksi Retak",
-		"**Tanggal:** 2 Juli 2026 · **Sumber:** Import gambar",
-		"### Hasil deteksi",
-		"- **Klasifikasi:** " + sm.label + (pos ? " (retak terdeteksi)" : " (tidak ada retak)"),
-		"- **Confidence:** " + sm.conf + "%",
-		"- **Latensi inferensi:** " + sm.latency + " ms · LightCrackCNN (24K parameter)",
-		"- **Explainability:** heatmap Grad-CAM tersedia pada lampiran",
-		"### Interpretasi",
-		pos
-			? sm.conf < 70
-				? "Model mendeteksi indikasi retak dengan keyakinan rendah. Second opinion Gemini Vision menilai retak rambut (< 0,3 mm), kemungkinan retak susut plastis."
-				: "Terdeteksi retak dengan keyakinan tinggi pada area yang disorot heatmap. Pola menunjukkan retak memanjang dengan cabang sekunder."
-			: "Tidak ditemukan indikasi retak pada permukaan yang dianalisis.",
-		"### Rekomendasi",
-		pos
-			? "1. Ukur lebar retak dengan crack gauge\n2. Dokumentasikan lokasi & orientasi\n3. Pantau perkembangan secara berkala\n4. Eskalasi ke engineer struktur bila lebar > 0,3 mm"
-			: "1. Lanjutkan jadwal inspeksi rutin\n2. Simpan citra sebagai baseline pembanding",
-		"---",
-		"*Hasil AI untuk triase awal — bukan pengganti inspeksi engineer berlisensi.*",
-	].join("\n\n");
+function canvasToFile(canvas) {
+	return new Promise((resolve) => {
+		canvas.toBlob((blob) => resolve(new File([blob], "contoh.jpg", { type: "image/jpeg" })), "image/jpeg", 0.9);
+	});
 }
 
 const ImportPage = () => {
-	const [stage, setStage] = useState("empty"); // empty | loading | result
-	const [sample, setSample] = useState(null);
+	const [stage, setStage] = useState("empty"); // empty | loading | result | error
+	const [result, setResult] = useState(null); // { label, confidence, gradcam, second_opinion }
 	const [userSrc, setUserSrc] = useState(null);
+	const [errorMsg, setErrorMsg] = useState("");
 	const [drag, setDrag] = useState(false);
 	const [showCam, setShowCam] = useState(true);
 	const [camOp, setCamOp] = useState(70);
-	const [vlm, setVlm] = useState("idle"); // idle | loading | ready
-	const [repStage, setRepStage] = useState("idle"); // idle | loading | ready
+
+	const [repStage, setRepStage] = useState("idle"); // idle | loading | ready | error
+	const [repMd, setRepMd] = useState("");
+	const [repError, setRepError] = useState("");
+
 	const [advMsgs, setAdvMsgs] = useState([]);
 	const [advInput, setAdvInput] = useState("");
 	const [advTyping, setAdvTyping] = useState(false);
-	const [advRateLimited, setAdvRateLimited] = useState(false);
 	const [advCiteOpen, setAdvCiteOpen] = useState(null);
 
-	const timers = useRef({});
-	const clearTimers = () => {
-		Object.values(timers.current).forEach((t) => t && clearTimeout(t));
-		timers.current = {};
-	};
-	useEffect(() => () => clearTimers(), []);
+	const mounted = useRef(true);
+	useEffect(() => () => (mounted.current = false), []);
 
-	const analyze = (smp, src) => {
-		clearTimers();
+	const analyzeFile = async (file, previewSrc) => {
 		setStage("loading");
-		setSample(smp);
-		setUserSrc(src || null);
-		setVlm("idle");
+		setResult(null);
 		setRepStage("idle");
-		timers.current.imp = setTimeout(() => {
+		setRepMd("");
+		setErrorMsg("");
+		if (previewSrc) setUserSrc(previewSrc);
+		else {
+			const rd = new FileReader();
+			rd.onload = () => mounted.current && setUserSrc(rd.result);
+			rd.readAsDataURL(file);
+		}
+		try {
+			const res = await predictImage(file);
+			if (!mounted.current) return;
+			setResult(res);
 			setStage("result");
-			if (SAMPLES[smp].conf < THRESHOLD) {
-				setVlm("loading");
-				timers.current.vlm = setTimeout(() => setVlm("ready"), 1600);
-			}
-		}, 1400);
-	};
-
-	const reset = () => {
-		clearTimers();
-		setStage("empty");
-		setSample(null);
-		setUserSrc(null);
-		setVlm("idle");
-		setRepStage("idle");
+		} catch (e) {
+			if (!mounted.current) return;
+			setErrorMsg(e.message || "Gagal menganalisis gambar.");
+			setStage("error");
+		}
 	};
 
 	const onFilePick = (e) => {
 		const f = e.target.files && e.target.files[0];
-		if (f) {
-			const rd = new FileReader();
-			rd.onload = () => analyze("user", rd.result);
-			rd.readAsDataURL(f);
-		}
+		if (f) analyzeFile(f);
 	};
 
 	const onDrop = (e) => {
 		e.preventDefault();
 		setDrag(false);
 		const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-		if (f && f.type.startsWith("image/")) {
-			const rd = new FileReader();
-			rd.onload = () => analyze("user", rd.result);
-			rd.readAsDataURL(f);
-		} else analyze("crack", null);
+		if (f && f.type.startsWith("image/")) analyzeFile(f);
 	};
 
-	const genReport = () => {
+	const runSample = async (kind) => {
+		const canvas = sampleCanvas(kind);
+		const file = await canvasToFile(canvas);
+		analyzeFile(file, canvas.toDataURL("image/jpeg"));
+	};
+
+	const reset = () => {
+		setStage("empty");
+		setResult(null);
+		setUserSrc(null);
+		setRepStage("idle");
+		setRepMd("");
+	};
+
+	const genReport = async () => {
+		if (!result) return;
 		setRepStage("loading");
-		timers.current.rep = setTimeout(() => setRepStage("ready"), 1600);
+		setRepError("");
+		try {
+			const res = await generateReport({
+				label: result.label,
+				confidence: result.confidence,
+				metadata: { sumber: "Import gambar", second_opinion: !!result.second_opinion },
+			});
+			if (!mounted.current) return;
+			setRepMd(res.report_markdown);
+			setRepStage("ready");
+		} catch (e) {
+			if (!mounted.current) return;
+			setRepError(e.message || "Gagal membuat laporan.");
+			setRepStage("error");
+		}
 	};
 
 	const downloadReport = () => {
-		const blob = new Blob([buildReportMd(sample)], { type: "text/markdown" });
+		const blob = new Blob([repMd], { type: "text/markdown" });
 		const a = document.createElement("a");
 		a.href = URL.createObjectURL(blob);
 		a.download = "laporan-inspeksi-krakai.md";
@@ -132,29 +142,28 @@ const ImportPage = () => {
 		setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 	};
 
-	const advSend = (text) => {
+	const advSend = async (text) => {
 		if (advTyping) return;
-		const userCount = advMsgs.filter((m) => m.role === "user").length;
-		if (userCount >= 3) {
-			setAdvRateLimited(true);
-			setAdvInput("");
-			return;
-		}
 		setAdvMsgs((prev) => [...prev, { role: "user", text }]);
 		setAdvInput("");
 		setAdvCiteOpen(null);
 		setAdvTyping(true);
-		timers.current.adv = setTimeout(() => {
-			const reply = ADV_REPLIES[userCount % ADV_REPLIES.length];
-			setAdvTyping(false);
-			setAdvMsgs((prev) => [...prev, { role: "ai", text: reply.text, cites: reply.cites }]);
-		}, 1400);
+		const ctx = result ? `Hasil deteksi terbaru: ${result.label}, confidence ${result.confidence}%.` : null;
+		try {
+			const res = await askAdvisor(text, ctx);
+			if (!mounted.current) return;
+			setAdvMsgs((prev) => [...prev, { role: "ai", text: res.answer, cites: res.citations || [] }]);
+		} catch (e) {
+			if (!mounted.current) return;
+			setAdvMsgs((prev) => [...prev, { role: "error", text: e.message || "Gagal memuat jawaban." }]);
+		} finally {
+			if (mounted.current) setAdvTyping(false);
+		}
 	};
 
-	const sm = SAMPLES[sample] || { label: "Negative", conf: 0, latency: 0 };
-	const pos = stage === "result" && sm.label === "Positive";
-	const uncertain = stage === "result" && sm.conf < THRESHOLD;
-	const isHair = sample === "hair";
+	const conf = result ? result.confidence : 0;
+	const pos = stage === "result" && result && result.label === "Positive";
+	const uncertain = stage === "result" && result && conf < THRESHOLD;
 	const dotColor = uncertain ? "var(--warning)" : pos ? "var(--danger)" : "var(--success)";
 	const dotHalo = uncertain ? "var(--warning-soft)" : pos ? "var(--danger-soft)" : "var(--success-soft)";
 	const barBg = uncertain
@@ -162,8 +171,7 @@ const ImportPage = () => {
 		: pos
 		? "linear-gradient(90deg,var(--warning),var(--danger))"
 		: "linear-gradient(90deg,var(--primary),var(--success))";
-	const heatOp = pos && showCam ? (camOp / 100) * (isHair ? 0.6 : 1) : 0;
-	const crackOp = sm.label === "Positive" ? (isHair ? 0.55 : 1) : 0;
+	const heatOp = result && result.gradcam && showCam ? camOp / 100 : 0;
 	const advEmpty = advMsgs.length === 0 && !advTyping;
 
 	return (
@@ -177,7 +185,7 @@ const ImportPage = () => {
 				<div style={s("display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start")}>
 					{/* LEFT */}
 					<div style={s("flex:2 1 460px;min-width:300px;display:flex;flex-direction:column;gap:14px")}>
-						{stage === "empty" && (
+						{(stage === "empty" || stage === "error") && (
 							<>
 								<div
 									onDragOver={(e) => { e.preventDefault(); if (!drag) setDrag(true); }}
@@ -185,19 +193,23 @@ const ImportPage = () => {
 									onDrop={onDrop}
 									style={{ ...s("background:var(--surface);border-radius:18px;padding:clamp(36px,6vw,64px) 24px;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;transition:border-color .2s"), border: `2px dashed ${drag ? "var(--primary)" : "var(--border-strong)"}` }}
 								>
-									<div style={s("width:60px;height:60px;border-radius:16px;background:var(--primary-soft);border:1px solid var(--primary-border);display:flex;align-items:center;justify-content:center;color:var(--primary-ink)")}>
+									<div style={s(`width:60px;height:60px;border-radius:16px;display:flex;align-items:center;justify-content:center;${stage === "error" ? "background:var(--danger-soft);border:1px solid var(--danger-border);color:var(--danger)" : "background:var(--primary-soft);border:1px solid var(--primary-border);color:var(--primary-ink)"}`)}>
 										<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="M17 8l-5-5-5 5M12 3v12"></path></svg>
 									</div>
-									<div><div style={s("font-weight:600;font-size:17px;color:var(--text)")}>Tarik &amp; letakkan foto beton di sini</div><div style={s("color:var(--muted);font-size:14px;margin-top:5px")}>JPG / PNG hingga 10 MB — difoto tegak lurus permukaan untuk hasil terbaik.</div></div>
-									<H as="label" htmlFor="impFile" style="display:inline-flex;align-items:center;gap:8px;background:var(--primary);color:var(--on-primary);font-weight:600;font-size:14px;padding:12px 22px;border-radius:11px;cursor:pointer;box-shadow:var(--shadow-sm)" hover="filter:brightness(1.05)">Pilih file</H>
+									{stage === "error" ? (
+										<div><div style={s("font-weight:600;font-size:17px;color:var(--text)")}>Gagal menganalisis</div><div style={s("color:var(--danger-ink);font-size:14px;margin-top:5px;max-width:380px")}>{errorMsg}</div></div>
+									) : (
+										<div><div style={s("font-weight:600;font-size:17px;color:var(--text)")}>Tarik &amp; letakkan foto beton di sini</div><div style={s("color:var(--muted);font-size:14px;margin-top:5px")}>JPG / PNG hingga 20 MB — difoto tegak lurus permukaan untuk hasil terbaik.</div></div>
+									)}
+									<H as="label" htmlFor="impFile" style="display:inline-flex;align-items:center;gap:8px;background:var(--primary);color:var(--on-primary);font-weight:600;font-size:14px;padding:12px 22px;border-radius:11px;cursor:pointer;box-shadow:var(--shadow-sm)" hover="filter:brightness(1.05)">{stage === "error" ? "Pilih file lain" : "Pilih file"}</H>
 									<input type="file" id="impFile" accept="image/*" onChange={onFilePick} style={{ display: "none" }} />
 									<div style={s("font:500 11px 'IBM Plex Mono';color:var(--faint)")}>batas 30 permintaan/menit</div>
 								</div>
 								<div style={s("display:flex;flex-wrap:wrap;gap:8px;align-items:center")}>
 									<span style={s("font:500 12px 'IBM Plex Mono';color:var(--faint)")}>atau coba contoh:</span>
-									<H as="button" onClick={() => analyze("crack", null)} style="background:var(--surface);border:1px solid var(--border);border-radius:100px;padding:8px 15px;font:500 13px 'IBM Plex Sans';color:var(--text-2)" hover="border-color:var(--danger-border);color:var(--danger-ink)">Retak jelas</H>
-									<H as="button" onClick={() => analyze("safe", null)} style="background:var(--surface);border:1px solid var(--border);border-radius:100px;padding:8px 15px;font:500 13px 'IBM Plex Sans';color:var(--text-2)" hover="border-color:var(--success-border);color:var(--success-ink)">Permukaan aman</H>
-									<H as="button" onClick={() => analyze("hair", null)} style="background:var(--surface);border:1px solid var(--border);border-radius:100px;padding:8px 15px;font:500 13px 'IBM Plex Sans';color:var(--text-2)" hover="border-color:var(--warning-border);color:var(--warning-ink)">Retak rambut (ragu)</H>
+									<H as="button" onClick={() => runSample("crack")} style="background:var(--surface);border:1px solid var(--border);border-radius:100px;padding:8px 15px;font:500 13px 'IBM Plex Sans';color:var(--text-2)" hover="border-color:var(--danger-border);color:var(--danger-ink)">Contoh retak</H>
+									<H as="button" onClick={() => runSample("safe")} style="background:var(--surface);border:1px solid var(--border);border-radius:100px;padding:8px 15px;font:500 13px 'IBM Plex Sans';color:var(--text-2)" hover="border-color:var(--success-border);color:var(--success-ink)">Permukaan mulus</H>
+									<H as="button" onClick={() => runSample("hair")} style="background:var(--surface);border:1px solid var(--border);border-radius:100px;padding:8px 15px;font:500 13px 'IBM Plex Sans';color:var(--text-2)" hover="border-color:var(--warning-border);color:var(--warning-ink)">Retak rambut</H>
 								</div>
 							</>
 						)}
@@ -211,27 +223,14 @@ const ImportPage = () => {
 							</div>
 						)}
 
-						{stage === "result" && (
+						{stage === "result" && result && (
 							<>
 								<div style={s("background:var(--surface);border:1px solid var(--border);border-radius:18px;overflow:hidden;box-shadow:var(--shadow-sm)")}>
 									<div style={s("position:relative;aspect-ratio:16/10;background:#1a1917;overflow:hidden")}>
-										{userSrc ? (
-											<img src={userSrc} alt="Gambar yang diunggah" style={s("position:absolute;inset:0;width:100%;height:100%;object-fit:cover")} />
-										) : (
-											<svg viewBox="0 0 640 400" preserveAspectRatio="xMidYMid slice" style={s("position:absolute;inset:0;width:100%;height:100%")}>
-												<defs><filter id="imGrain"><feTurbulence type="fractalNoise" baseFrequency="0.06" numOctaves="5" seed="5" stitchTiles="stitch"></feTurbulence><feColorMatrix type="saturate" values="0"></feColorMatrix></filter></defs>
-												<rect width="640" height="400" fill="#b9b2a6"></rect>
-												<rect width="640" height="400" filter="url(#imGrain)" opacity=".33" style={{ mixBlendMode: "multiply" }}></rect>
-												<line x1="0" y1="140" x2="640" y2="134" stroke="#8d8779" strokeWidth="1.6" opacity=".3"></line>
-												<g strokeLinecap="round" fill="none" style={{ opacity: crackOp }}>
-													<path d="M350,10 C336,78 366,128 340,186 S310,266 352,316 S370,368 346,398" stroke="#e3ddd0" strokeWidth={isHair ? 3 : 6} opacity=".5" transform="translate(-2,-2)"></path>
-													<path d="M350,10 C336,78 366,128 340,186 S310,266 352,316 S370,368 346,398" stroke="#241f19" strokeWidth={isHair ? 1.6 : 3.2}></path>
-													<path d="M340,186 C372,196 400,188 438,210" stroke="#241f19" strokeWidth={isHair ? 1 : 2.2}></path>
-												</g>
-											</svg>
+										{userSrc && <img src={userSrc} alt="Gambar yang diunggah" style={s("position:absolute;inset:0;width:100%;height:100%;object-fit:cover")} />}
+										{result.gradcam && (
+											<img src={`data:image/jpeg;base64,${result.gradcam}`} alt="Overlay Grad-CAM" style={{ ...s("position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:opacity .3s"), opacity: heatOp }} />
 										)}
-										<div style={{ ...s("position:absolute;inset:0;background:radial-gradient(170px 140px at 54% 46%,rgba(218,24,42,.6),rgba(255,142,0,.4) 40%,rgba(40,90,255,.14) 68%,transparent 82%);mix-blend-mode:multiply;transition:opacity .3s"), opacity: heatOp }}></div>
-										{pos && <div style={s("position:absolute;left:41%;top:20%;width:25%;height:60%;border:2px dashed rgba(255,255,255,.9);border-radius:6px")}></div>}
 										<div style={s("position:absolute;top:12px;right:12px;display:inline-flex;align-items:center;gap:6px;background:rgba(16,24,23,.72);backdrop-filter:blur(6px);color:#fff;font:600 10px 'IBM Plex Mono';padding:6px 10px;border-radius:7px")}>GRAD-CAM {showCam ? "ON" : "OFF"}</div>
 									</div>
 									<div style={s("display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:13px 16px;border-top:1px solid var(--border)")}>
@@ -253,28 +252,21 @@ const ImportPage = () => {
 									<div style={s("display:flex;align-items:center;gap:11px")}>
 										<span style={{ ...s("width:12px;height:12px;border-radius:50%"), background: dotColor, boxShadow: `0 0 0 4px ${dotHalo}` }}></span>
 										<div style={s("font-weight:700;font-size:19px;color:var(--text);letter-spacing:-.01em")}>{uncertain ? "Indikasi retak (ragu)" : pos ? "Retak terdeteksi" : "Tidak ada retak"}</div>
-										<div style={{ ...s("margin-left:auto;font:700 27px 'IBM Plex Sans';letter-spacing:-.02em"), color: dotColor }}>{sm.conf}<span style={{ fontSize: "15px" }}>%</span></div>
+										<div style={{ ...s("margin-left:auto;font:700 27px 'IBM Plex Sans';letter-spacing:-.02em"), color: dotColor }}>{Math.round(conf)}<span style={{ fontSize: "15px" }}>%</span></div>
 									</div>
-									<div style={s("height:8px;background:var(--surface-3);border-radius:5px;margin-top:13px;position:relative;overflow:hidden")}><div style={{ ...s("position:absolute;left:0;top:0;bottom:0;border-radius:5px;transition:width .6s"), width: sm.conf + "%", background: barBg }}></div></div>
-									<div style={s("display:flex;justify-content:space-between;font:500 10.5px 'IBM Plex Mono';color:var(--faint);margin-top:7px")}><span>confidence</span><span>{sm.label} · {sm.latency}ms</span></div>
+									<div style={s("height:8px;background:var(--surface-3);border-radius:5px;margin-top:13px;position:relative;overflow:hidden")}><div style={{ ...s("position:absolute;left:0;top:0;bottom:0;border-radius:5px;transition:width .6s"), width: conf + "%", background: barBg }}></div></div>
+									<div style={s("display:flex;justify-content:space-between;font:500 10.5px 'IBM Plex Mono';color:var(--faint);margin-top:7px")}><span>confidence</span><span>{result.label}</span></div>
 								</div>
 
-								{uncertain && (
+								{result.second_opinion && (
 									<div style={s("background:var(--warning-soft);border:1px solid var(--warning-border);border-radius:16px;padding:18px 20px")}>
 										<div style={s("display:flex;align-items:center;gap:9px;flex-wrap:wrap")}>
 											<span style={s("width:8px;height:8px;border-radius:50%;background:var(--warning)")}></span>
-											<div style={s("font-weight:700;font-size:14.5px;color:var(--warning-ink)")}>Second Opinion — model ragu ({sm.conf}% &lt; {THRESHOLD}%)</div>
-											<div style={s("margin-left:auto;font:600 10.5px 'IBM Plex Mono';background:var(--surface);color:var(--warning-ink);border:1px solid var(--warning-border);padding:4px 9px;border-radius:7px")}>Gemini Vision</div>
+											<div style={s("font-weight:700;font-size:14.5px;color:var(--warning-ink)")}>Second Opinion — model ragu ({Math.round(conf)}% &lt; {Math.round(result.second_opinion.triggered_below)}%)</div>
+											<div style={s("margin-left:auto;font:600 10.5px 'IBM Plex Mono';background:var(--surface);color:var(--warning-ink);border:1px solid var(--warning-border);padding:4px 9px;border-radius:7px")}>{result.second_opinion.source}</div>
 										</div>
-										{vlm === "loading" && (
-											<div style={s("display:flex;align-items:center;gap:10px;margin-top:12px")}><div style={s("width:16px;height:16px;border-radius:50%;border:2px solid var(--warning-border);border-top-color:var(--warning-ink);animation:klspin .8s linear infinite")}></div><span style={s("font-size:13px;color:var(--warning-ink)")}>Meminta pendapat kedua…</span></div>
-										)}
-										{vlm === "ready" && (
-											<>
-												<p style={s("margin:11px 0 0;font-size:13.5px;line-height:1.6;color:var(--warning-ink)")}>Tampak <b>retak rambut (hairline)</b> arah diagonal dengan lebar &lt; 0,3 mm. Kemungkinan retak susut plastis, belum berdampak struktural. Disarankan <b>pantau berkala dan ukur lebar</b> dengan crack gauge; eskalasi bila melebar.</p>
-												<div style={s("font:500 10.5px 'IBM Plex Mono';color:var(--warning-ink);opacity:.7;margin-top:10px")}>⚠ Output AI — verifikasi oleh engineer berlisensi.</div>
-											</>
-										)}
+										<div style={s("margin:11px 0 0;font-size:13.5px;line-height:1.6;color:var(--warning-ink)")}><Markdown text={result.second_opinion.text} /></div>
+										<div style={s("font:500 10.5px 'IBM Plex Mono';color:var(--warning-ink);opacity:.7;margin-top:10px")}>⚠ Output AI — verifikasi oleh engineer berlisensi.</div>
 									</div>
 								)}
 							</>
@@ -309,9 +301,15 @@ const ImportPage = () => {
 									<div style={s("height:11px;width:74%;border-radius:6px;background:var(--surface-3)")}></div>
 								</div>
 							)}
+							{repStage === "error" && (
+								<div style={s("padding:20px 18px")}>
+									<p style={s("margin:0 0 12px;font-size:13px;line-height:1.55;color:var(--danger-ink)")}>{repError}</p>
+									<H as="button" onClick={genReport} style="background:var(--surface);color:var(--text);border:1px solid var(--border-strong);font-weight:600;font-size:13.5px;padding:10px 16px;border-radius:10px" hover="background:var(--surface-3)">Coba lagi</H>
+								</div>
+							)}
 							{repStage === "ready" && (
 								<>
-									<div style={s("max-height:290px;overflow-y:auto;padding:16px 18px;font-size:13px;line-height:1.6;color:var(--text-2)")}><Markdown text={buildReportMd(sample)} /></div>
+									<div style={s("max-height:290px;overflow-y:auto;padding:16px 18px;font-size:13px;line-height:1.6;color:var(--text-2)")}><Markdown text={repMd} /></div>
 									<div style={s("padding:12px 18px;border-top:1px solid var(--border);display:flex;gap:9px")}>
 										<H as="button" onClick={downloadReport} style="flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;background:var(--primary);color:var(--on-primary);border:0;font-weight:600;font-size:13.5px;padding:11px;border-radius:10px" hover="filter:brightness(1.05)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"></path></svg>Unduh .md</H>
 										<H as="button" onClick={genReport} style="background:var(--surface);color:var(--text-2);border:1px solid var(--border-strong);font-weight:600;font-size:13.5px;padding:11px 14px;border-radius:10px" hover="background:var(--surface-3)">↺</H>
@@ -338,6 +336,14 @@ const ImportPage = () => {
 								)}
 								{advMsgs.map((m, i) => {
 									const isUser = m.role === "user";
+									if (m.role === "error") {
+										return (
+											<div key={i} style={s("display:flex;gap:9px;align-items:flex-start;background:var(--warning-soft);border:1px solid var(--warning-border);border-radius:12px;padding:11px 13px")}>
+												<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--warning-ink)" strokeWidth="2" strokeLinecap="round" style={s("flex-shrink:0;margin-top:2px")}><circle cx="12" cy="12" r="10"></circle><path d="M12 8v4M12 16h.01"></path></svg>
+												<span style={s("font-size:12.5px;line-height:1.5;color:var(--warning-ink)")}>{m.text}</span>
+											</div>
+										);
+									}
 									return (
 										<div key={i} style={{ ...s("display:flex;flex-direction:column;gap:6px"), alignItems: isUser ? "flex-end" : "flex-start" }}>
 											<div style={{ ...s("max-width:88%;border-radius:13px;padding:10px 13px;font-size:13.5px;line-height:1.55"), background: isUser ? "var(--primary)" : "var(--surface-2)", border: `1px solid ${isUser ? "var(--primary)" : "var(--border)"}`, color: isUser ? "var(--on-primary)" : "var(--text-2)", borderRadius: isUser ? "13px 13px 4px 13px" : "13px 13px 13px 4px" }}>
@@ -351,7 +357,7 @@ const ImportPage = () => {
 															const open = advCiteOpen === key;
 															return (
 																<H key={j} as="button" onClick={() => setAdvCiteOpen((prev) => (prev === key ? null : key))} style="display:inline-flex;align-items:center;gap:5px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:5px 9px;font:500 10.5px 'IBM Plex Mono';color:var(--muted)" hover="border-color:var(--primary-border);color:var(--primary-ink)">
-																	<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 3v5h5"></path><path d="M19 21H5V3h9l5 5v13z"></path></svg>{c.name} {open ? "−" : "+"}
+																	<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 3v5h5"></path><path d="M19 21H5V3h9l5 5v13z"></path></svg>{c.source} {open ? "−" : "+"}
 																</H>
 															);
 														})}
@@ -371,9 +377,6 @@ const ImportPage = () => {
 									<div style={s("display:inline-flex;gap:4px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px 12px 12px 4px;padding:11px 14px;width:fit-content")}>
 										<span style={s("width:6px;height:6px;border-radius:50%;background:var(--faint);animation:kldot 1.2s infinite")}></span><span style={s("width:6px;height:6px;border-radius:50%;background:var(--faint);animation:kldot 1.2s .15s infinite")}></span><span style={s("width:6px;height:6px;border-radius:50%;background:var(--faint);animation:kldot 1.2s .3s infinite")}></span>
 									</div>
-								)}
-								{advRateLimited && (
-									<div style={s("display:flex;gap:9px;align-items:flex-start;background:var(--warning-soft);border:1px solid var(--warning-border);border-radius:12px;padding:11px 13px")}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--warning-ink)" strokeWidth="2" strokeLinecap="round" style={s("flex-shrink:0;margin-top:2px")}><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg><span style={s("font-size:12.5px;line-height:1.5;color:var(--warning-ink)")}>Batas 15 permintaan/menit tercapai — coba lagi sebentar lagi ya.</span></div>
 								)}
 							</div>
 							<div style={s("display:flex;gap:8px;padding:12px 14px;border-top:1px solid var(--border)")}>
