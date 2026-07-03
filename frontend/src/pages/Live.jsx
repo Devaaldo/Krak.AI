@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { s } from "../lib/style";
+import { StatusIcon } from "../lib/ui";
 import { WS_URL } from "../lib/api";
 
 const THRESHOLD = 70;
@@ -200,7 +201,7 @@ const Live = () => {
 						{status === "requesting" && (
 							<div style={s("aspect-ratio:16/10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:32px;text-align:center")}>
 								<div style={s("width:44px;height:44px;border-radius:50%;border:3px solid var(--surface-3);border-top-color:var(--primary);animation:klspin .8s linear infinite")}></div>
-								<div><div style={s("font-weight:600;font-size:16px;color:var(--text)")}>Meminta izin kamera…</div><div style={s("color:var(--muted);font-size:13.5px;margin-top:5px")}>Izinkan akses kamera pada dialog browser.</div></div>
+								<div><div style={s("font-weight:600;font-size:16px;color:var(--text)")}>Meminta izin kamera & menyambung…</div><div style={s("color:var(--muted);font-size:13.5px;margin-top:5px;max-width:340px")}>Izinkan akses kamera pada dialog browser. Server gratis bisa perlu ~30 detik untuk menyala pertama kali.</div></div>
 							</div>
 						)}
 
@@ -257,6 +258,7 @@ const Live = () => {
 								<>
 									<div style={s("display:flex;align-items:center;gap:11px")}>
 										<span style={{ ...s("width:12px;height:12px;border-radius:50%;transition:background .4s"), background: dotColor, boxShadow: `0 0 0 4px ${dotHalo}` }}></span>
+										<StatusIcon kind={uncertain ? "uncertain" : pos ? "crack" : "safe"} color={dotColor} size={18} />
 										<div style={s("font-weight:700;font-size:20px;color:var(--text);letter-spacing:-.01em")}>{pos ? "Retak terdeteksi" : "Tidak ada retak"}</div>
 										<div style={{ ...s("margin-left:auto;font:700 28px 'IBM Plex Sans';letter-spacing:-.02em;transition:color .4s"), color: dotColor }}>{Math.round(conf)}<span style={{ fontSize: "15px" }}>%</span></div>
 									</div>
