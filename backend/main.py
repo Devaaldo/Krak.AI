@@ -19,7 +19,7 @@ from fastapi import (
 )
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image, UnidentifiedImageError
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
@@ -88,10 +88,15 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 
 MAX_FILE_SIZE = 20 * 1024 * 1024  # 20 MB (selaras dgn batas yang ditampilkan frontend)
+# Batas ukuran frame WebSocket (lebih kecil dari upload — frame webcam ringan).
+# Mencegah frame raksasa menguras memori (potensi DoS).
+MAX_WS_FRAME_SIZE = 4 * 1024 * 1024  # 4 MB
 
 # Metadata model (mesin-baca) untuk diekspos di "/".
 try:
-    with open(os.path.join(os.path.dirname(__file__), "model_meta.json"), encoding="utf-8") as _f:
+    with open(
+        os.path.join(os.path.dirname(__file__), "model_meta.json"), encoding="utf-8"
+    ) as _f:
         MODEL_META = json.load(_f)
 except Exception:  # pragma: no cover - metadata opsional
     MODEL_META = None
@@ -117,8 +122,8 @@ class Citation(BaseModel):
 
 
 class AdvisorRequest(BaseModel):
-    question: str
-    detection_context: str | None = None
+    question: str = Field(..., min_length=1, max_length=2000)
+    detection_context: str | None = Field(default=None, max_length=2000)
 
 
 class AdvisorResponse(BaseModel):
@@ -127,7 +132,7 @@ class AdvisorResponse(BaseModel):
 
 
 class ReportRequest(BaseModel):
-    label: str
+    label: str = Field(..., max_length=50)
     confidence: float
     metadata: dict | None = None
 
@@ -189,6 +194,10 @@ async def websocket_endpoint(ws: WebSocket):
         while True:
             # Terima frame dari frontend sebagai bytes
             frame_bytes = await ws.receive_bytes()
+            if len(frame_bytes) > MAX_WS_FRAME_SIZE:
+                # Frame terlalu besar: tolak tanpa memproses (cegah DoS memori).
+                await ws.send_json({"error": "Frame terlalu besar (maks 4 MB)."})
+                continue
             try:
                 result = predict(frame_bytes)
             except (UnidentifiedImageError, OSError):
@@ -215,6 +224,12 @@ def advisor(request: Request, req: AdvisorRequest):
         result = rag_answer(req.question, detection_context=req.detection_context)
     except LLMNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc))
+    except Exception:
+        logger.exception("advisor gagal")
+        raise HTTPException(
+            status_code=502,
+            detail="Layanan AI sedang sibuk atau kuota tercapai. Coba lagi sebentar lagi.",
+        )
     return AdvisorResponse(**result)
 
 
@@ -226,6 +241,12 @@ def report(request: Request, req: ReportRequest):
         result = generate_report(req.label, req.confidence, metadata=req.metadata)
     except LLMNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc))
+    except Exception:
+        logger.exception("report gagal")
+        raise HTTPException(
+            status_code=502,
+            detail="Layanan AI sedang sibuk atau kuota tercapai. Coba lagi sebentar lagi.",
+        )
     return ReportResponse(**result)
 
 
@@ -242,7 +263,9 @@ async def agent_endpoint(
     if file is not None:
         image_bytes = await file.read()
         if len(image_bytes) > MAX_FILE_SIZE:
-            raise HTTPException(status_code=413, detail="Ukuran file melebihi batas 20 MB.")
+            raise HTTPException(
+                status_code=413, detail="Ukuran file melebihi batas 20 MB."
+            )
     try:
         hist = json.loads(history)
     except (ValueError, TypeError):
@@ -251,6 +274,12 @@ async def agent_endpoint(
         result = run_agent(message, image_bytes=image_bytes, history=hist)
     except LLMNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc))
+    except Exception:
+        logger.exception("agent gagal")
+        raise HTTPException(
+            status_code=502,
+            detail="Layanan AI sedang sibuk atau kuota tercapai. Coba lagi sebentar lagi.",
+        )
     return AgentResponse(**result)
 
 
