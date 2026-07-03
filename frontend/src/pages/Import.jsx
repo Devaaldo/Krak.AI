@@ -1,46 +1,16 @@
 import React, { useState, useRef, useEffect } from "react";
 import { H, Markdown, StatusIcon } from "../lib/ui";
 import { s, useApp } from "../lib/style";
-import { predictImage, generateReport, askAdvisor, validateImageFile } from "../lib/api";
+import { predictImage, generateReport, askAdvisor, validateImageFile, urlToFile } from "../lib/api";
 
 const THRESHOLD = 70;
 
-// --- Generator gambar contoh (canvas) supaya "coba contoh" tetap memakai backend nyata. ---
-function sampleCanvas(kind) {
-	const c = document.createElement("canvas");
-	c.width = 256;
-	c.height = 160;
-	const x = c.getContext("2d");
-	x.fillStyle = "#b9b2a6";
-	x.fillRect(0, 0, 256, 160);
-	for (let i = 0; i < 1600; i++) {
-		x.fillStyle = "rgba(60,55,45," + Math.random() * 0.14 + ")";
-		x.fillRect(Math.random() * 256, Math.random() * 160, 1.8, 1.8);
-	}
-	if (kind !== "safe") {
-		const w = kind === "hair" ? 1.1 : 2.6;
-		x.strokeStyle = "#241f19";
-		x.lineWidth = w;
-		x.lineCap = "round";
-		x.beginPath();
-		x.moveTo(150, 6);
-		x.bezierCurveTo(132, 52, 168, 88, 140, 128);
-		x.bezierCurveTo(128, 150, 138, 156, 130, 160);
-		x.stroke();
-		x.lineWidth = w * 0.5;
-		x.beginPath();
-		x.moveTo(140, 90);
-		x.quadraticCurveTo(180, 100, 206, 96);
-		x.stroke();
-	}
-	return c;
-}
-
-function canvasToFile(canvas) {
-	return new Promise((resolve) => {
-		canvas.toBlob((blob) => resolve(new File([blob], "contoh.jpg", { type: "image/jpeg" })), "image/jpeg", 0.9);
-	});
-}
+// Gambar contoh nyata dari dataset (Özgenel concrete crack), disajikan dari /public/samples.
+const SAMPLES = [
+	{ label: "Contoh retak", src: "/samples/crack-1.jpg", hover: "border-color:var(--danger-border);color:var(--danger-ink)" },
+	{ label: "Permukaan mulus", src: "/samples/clean-1.jpg", hover: "border-color:var(--success-border);color:var(--success-ink)" },
+	{ label: "Retak diagonal", src: "/samples/crack-3.jpg", hover: "border-color:var(--danger-border);color:var(--danger-ink)" },
+];
 
 const ImportPage = () => {
 	const [stage, setStage] = useState("empty"); // empty | loading | result | error
@@ -115,10 +85,13 @@ const ImportPage = () => {
 		else analyzeFile(f);
 	};
 
-	const runSample = async (kind) => {
-		const canvas = sampleCanvas(kind);
-		const file = await canvasToFile(canvas);
-		analyzeFile(file, canvas.toDataURL("image/jpeg"));
+	const runSample = async (src) => {
+		try {
+			const file = await urlToFile(src, "contoh.jpg");
+			analyzeFile(file, src);
+		} catch {
+			rejectFile("Gagal memuat gambar contoh.");
+		}
 	};
 
 	const reset = () => {
