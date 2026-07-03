@@ -6,6 +6,7 @@ ter-index dan retrieval mengembalikan chunk relevan. Bila dependency GenAI atau
 model embedding tidak tersedia (mis. environment minimal/offline), test di-skip
 dengan anggun, bukan gagal.
 """
+
 import pytest
 
 
