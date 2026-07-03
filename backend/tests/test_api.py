@@ -5,6 +5,7 @@ LLM & model di-mock supaya test deterministik, cepat, dan tidak memakai kuota.
 Lifespan (warmup + build index) sengaja tidak dijalankan: TestClient dipakai
 tanpa context manager `with`, jadi startup event tidak ter-trigger.
 """
+
 import io
 
 from fastapi.testclient import TestClient
@@ -32,7 +33,9 @@ def test_health():
 
 def test_predict_ok(monkeypatch):
     monkeypatch.setattr(
-        main, "predict", lambda b: {"label": "Positive", "confidence": 93.5, "gradcam": b"\xff\xd8\xff"}
+        main,
+        "predict",
+        lambda b: {"label": "Positive", "confidence": 93.5, "gradcam": b"\xff\xd8\xff"},
     )
     monkeypatch.setattr(main, "maybe_second_opinion", lambda b, c: None)
     r = client.post("/predict", files={"file": ("x.png", _png_bytes(), "image/png")})
@@ -46,12 +49,18 @@ def test_predict_ok(monkeypatch):
 
 def test_predict_second_opinion(monkeypatch):
     monkeypatch.setattr(
-        main, "predict", lambda b: {"label": "Negative", "confidence": 51.0, "gradcam": b"\x00"}
+        main,
+        "predict",
+        lambda b: {"label": "Negative", "confidence": 51.0, "gradcam": b"\x00"},
     )
     monkeypatch.setattr(
         main,
         "maybe_second_opinion",
-        lambda b, c: {"source": "gemini-vision", "text": "Mungkin ada retak halus.", "triggered_below": 70.0},
+        lambda b, c: {
+            "source": "gemini-vision",
+            "text": "Mungkin ada retak halus.",
+            "triggered_below": 70.0,
+        },
     )
     r = client.post("/predict", files={"file": ("x.png", _png_bytes(), "image/png")})
     assert r.status_code == 200
@@ -63,13 +72,17 @@ def test_predict_invalid_image(monkeypatch):
         raise UnidentifiedImageError("bad")
 
     monkeypatch.setattr(main, "predict", boom)
-    r = client.post("/predict", files={"file": ("x.txt", b"not an image", "text/plain")})
+    r = client.post(
+        "/predict", files={"file": ("x.txt", b"not an image", "text/plain")}
+    )
     assert r.status_code == 400
 
 
 def test_predict_too_large(monkeypatch):
     monkeypatch.setattr(main, "MAX_FILE_SIZE", 10)
-    r = client.post("/predict", files={"file": ("x.png", b"0123456789ABC", "image/png")})
+    r = client.post(
+        "/predict", files={"file": ("x.png", b"0123456789ABC", "image/png")}
+    )
     assert r.status_code == 413
 
 
@@ -120,8 +133,46 @@ def test_report_not_configured(monkeypatch):
 
 def test_agent_ok(monkeypatch):
     monkeypatch.setattr(
-        main, "run_agent", lambda message, image_bytes=None, history=None: {"answer": "Hasil agent."}
+        main,
+        "run_agent",
+        lambda message, image_bytes=None, history=None: {"answer": "Hasil agent."},
     )
     r = client.post("/agent", data={"message": "Halo", "history": "[]"})
     assert r.status_code == 200
     assert r.json()["answer"] == "Hasil agent."
+
+
+def test_agent_missing_message():
+    # message wajib (Form(...)) — tanpa itu harus 422, bukan 500.
+    r = client.post("/agent", data={"history": "[]"})
+    assert r.status_code == 422
+
+
+def test_advisor_llm_error_returns_502(monkeypatch):
+    def boom(q, detection_context=None):
+        raise RuntimeError("quota exceeded")
+
+    monkeypatch.setattr(main, "rag_answer", boom)
+    r = client.post("/advisor", json={"question": "x"})
+    assert r.status_code == 502
+
+
+def test_report_llm_error_returns_502(monkeypatch):
+    def boom(label, confidence, metadata=None):
+        raise RuntimeError("quota exceeded")
+
+    monkeypatch.setattr(main, "generate_report", boom)
+    r = client.post("/report", json={"label": "Positive", "confidence": 90})
+    assert r.status_code == 502
+
+
+def test_advisor_question_too_long():
+    r = client.post("/advisor", json={"question": "a" * 3000})
+    assert r.status_code == 422
+
+
+def test_health_without_model_meta(monkeypatch):
+    monkeypatch.setattr(main, "MODEL_META", None)
+    r = client.get("/")
+    assert r.status_code == 200
+    assert r.json()["model"] is None
