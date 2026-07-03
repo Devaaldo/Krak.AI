@@ -12,6 +12,7 @@ import NotFound from "./pages/NotFound";
 import PageTransition from "./components/animations/PageTransition";
 import ScrollToTop from "./components/ScrollToTop";
 import { AppContext } from "./lib/style";
+import { checkHealth } from "./lib/api";
 
 function RouteHandler() {
 	const location = useLocation();
@@ -36,10 +37,21 @@ function App() {
 		return window.localStorage.getItem("krakai-theme") || "light";
 	});
 	const [isMobile, setIsMobile] = useState(false);
+	const [health, setHealth] = useState(null);
 
 	useEffect(() => {
 		window.localStorage.setItem("krakai-theme", theme);
 	}, [theme]);
+
+	// Cek kesehatan backend sekali di awal — sekaligus membangunkan HF Space yang
+	// mungkin sedang tidur, dan menentukan apakah fitur GenAI aktif.
+	useEffect(() => {
+		let alive = true;
+		checkHealth().then((h) => alive && setHealth(h));
+		return () => {
+			alive = false;
+		};
+	}, []);
 
 	useEffect(() => {
 		if (!window.matchMedia) return;
@@ -61,8 +73,9 @@ function App() {
 			isDark: theme === "dark",
 			toggleTheme: () => setTheme((t) => (t === "light" ? "dark" : "light")),
 			isMobile,
+			health,
 		}),
-		[theme, isMobile]
+		[theme, isMobile, health]
 	);
 
 	return (
