@@ -4,6 +4,7 @@ Test regresi model + kontrak preprocessing (Phase 2 — ML Engineer).
 Memuat best_model.pth sungguhan. Di-skip dengan anggun bila torch/bobot tidak
 tersedia (mis. environment minimal). Tidak butuh API key (murni CV).
 """
+
 import io
 
 import pytest
