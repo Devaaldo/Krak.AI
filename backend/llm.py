@@ -9,6 +9,7 @@ key belum di-set — supaya endpoint CV inti (/predict, /ws) tetap jalan tanpa k
 Fitur GenAI yang dipanggil tanpa key akan mengangkat LLMNotConfigured, yang
 diterjemahkan jadi HTTP 503 oleh layer API.
 """
+
 import functools
 import os
 
@@ -19,6 +20,10 @@ GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "gemini").lower()  # "gemini" | "groq"
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash")
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "gemma2-9b-it")
+
+# Timeout (detik) untuk panggilan LLM, supaya request tidak menggantung selamanya
+# saat free tier lambat/rate-limited.
+LLM_TIMEOUT = float(os.environ.get("LLM_TIMEOUT", "30"))
 
 
 class LLMNotConfigured(RuntimeError):
@@ -64,14 +69,19 @@ def get_chat_llm():
             raise LLMNotConfigured("GROQ_API_KEY belum di-set.")
         from langchain_groq import ChatGroq  # opsional; lihat requirements.txt
 
-        return ChatGroq(model=GROQ_MODEL, temperature=0.2, api_key=GROQ_API_KEY)
+        return ChatGroq(
+            model=GROQ_MODEL, temperature=0.2, api_key=GROQ_API_KEY, timeout=LLM_TIMEOUT
+        )
 
     if not GEMINI_API_KEY:
         raise LLMNotConfigured("GEMINI_API_KEY belum di-set.")
     from langchain_google_genai import ChatGoogleGenerativeAI
 
     return ChatGoogleGenerativeAI(
-        model=GEMINI_MODEL, temperature=0.2, google_api_key=GEMINI_API_KEY
+        model=GEMINI_MODEL,
+        temperature=0.2,
+        google_api_key=GEMINI_API_KEY,
+        timeout=LLM_TIMEOUT,
     )
 
 
@@ -85,7 +95,9 @@ def _gemini_vision_model():
     return genai.GenerativeModel(GEMINI_MODEL)
 
 
-def vision_describe(image_bytes: bytes, prompt: str, mime_type: str = "image/jpeg") -> str:
+def vision_describe(
+    image_bytes: bytes, prompt: str, mime_type: str = "image/jpeg"
+) -> str:
     """Second opinion VLM: minta Gemini Vision mendeskripsikan/menilai gambar."""
     model = _gemini_vision_model()
     resp = model.generate_content(
