@@ -61,3 +61,6 @@ lint_output.txt
 notebook_content.txt
 # Bundled design prototype export (referensi lokal, bukan sumber build)
 Krak.AI.html
+
+# Clone sementara HF Space untuk deploy backend
+hf-space/
