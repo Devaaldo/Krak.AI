@@ -5,6 +5,7 @@ Saat confidence CNN di bawah ambang, minta Gemini Vision menilai gambar secara
 independen sebagai 'second opinion'. Transparan: hasil selalu menandai sumbernya
 (VLM) sehingga pengguna tahu mana hasil CNN dan mana hasil model vision.
 """
+
 import hashlib
 import os
 
