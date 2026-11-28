@@ -1,36 +1,44 @@
 import React from "react";
+import { useLocation } from "react-router-dom";
 import Navbar from "./Navbar";
 import Footer from "./Footer";
-import { s, useApp } from "../lib/style";
+import { ScrollProgressBar } from "./animations/MotionPrimitives";
+import { useApp } from "../lib/style";
+
+const TOOL_ROUTES = new Set(["/live", "/import", "/assistant"]);
 
 const Layout = ({ children }) => {
 	const { theme, health } = useApp();
-	const offline = health && !health.reachable;
+	const { pathname } = useLocation();
+	const offline = health && !health.reachable && TOOL_ROUTES.has(pathname);
 	return (
-		<div
-			data-theme={theme}
-			style={s(
-				"min-height:100vh;background:var(--bg);color:var(--text);font-family:'IBM Plex Sans',-apple-system,system-ui,sans-serif;-webkit-font-smoothing:antialiased;line-height:1.5",
-			)}
-		>
+		<div data-theme={theme} className="app-shell">
+			<a href="#main-content" className="skip-link">
+				Skip to main content
+			</a>
+			<ScrollProgressBar />
 			<Navbar />
 			{offline && (
-				<div
-					role="status"
-					style={s(
-						"display:flex;align-items:center;justify-content:center;gap:9px;background:var(--warning-soft);border-bottom:1px solid var(--warning-border);color:var(--warning-ink);padding:9px 16px;font:500 12.5px 'IBM Plex Mono';text-align:center",
-					)}
-				>
+				<div role="status" className="offline-banner">
 					<span
-						style={s(
-							"width:7px;height:7px;border-radius:50%;background:var(--warning);animation:klpulse 1.2s infinite",
-						)}
-					></span>
-					Menghubungkan ke server — backend gratis mungkin sedang menyala
-					(hingga ~30 detik).
+						style={{
+							width: "8px",
+							height: "8px",
+							borderRadius: "50%",
+							background: "var(--warning)",
+							flexShrink: 0,
+						}}
+						aria-hidden="true"
+					/>
+					<span>
+						Connecting to server: the free backend may be waking up (up to ~30
+						seconds).
+					</span>
 				</div>
 			)}
-			<main>{children}</main>
+			<main id="main-content" className="app-main">
+				{children}
+			</main>
 			<Footer />
 		</div>
 	);
