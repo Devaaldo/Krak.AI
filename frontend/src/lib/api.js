@@ -22,21 +22,20 @@ export async function urlToFile(url, filename = "sample.jpg") {
  * yang pasti ditolak backend. Return string error, atau null jika valid.
  */
 export function validateImageFile(file) {
-	if (!file) return "Tidak ada file yang dipilih.";
+	if (!file) return "No file selected.";
 	if (!file.type || !file.type.startsWith("image/")) {
-		return "File harus berupa gambar (JPG/PNG).";
+		return "File must be an image (JPG/PNG).";
 	}
 	if (file.size > MAX_IMAGE_BYTES) {
 		const mb = (file.size / (1024 * 1024)).toFixed(1);
-		return `Ukuran gambar ${mb} MB melebihi batas 20 MB.`;
+		return `Image size ${mb} MB exceeds the 20 MB limit.`;
 	}
 	return null;
 }
 
 /**
- * fetch dengan timeout via AbortController. Backend HF Spaces free tier bisa
- * "tidur" dan butuh ~30 dtk untuk bangun — timeout mencegah UI menggantung
- * selamanya dan memberi pesan yang jelas.
+ * fetchWithTimeout via AbortController. Free-tier HF Spaces can sleep and take
+ * ~30s to cold-start; this prevents the UI from hanging indefinitely.
  */
 async function fetchWithTimeout(url, opts = {}, ms = 45000) {
 	const controller = new AbortController();
@@ -46,11 +45,11 @@ async function fetchWithTimeout(url, opts = {}, ms = 45000) {
 	} catch (e) {
 		if (e.name === "AbortError") {
 			throw new Error(
-				"Server mungkin sedang menyala (hingga ~30 detik). Coba lagi sebentar lagi.",
+				"The server may be waking up (up to ~30 seconds). Please try again shortly.",
 			);
 		}
 		throw new Error(
-			"Tidak dapat terhubung ke server. Periksa koneksi atau coba lagi.",
+			"Unable to connect to the server. Check your connection and try again.",
 		);
 	} finally {
 		clearTimeout(timer);
@@ -63,12 +62,12 @@ async function errMsg(res) {
 		if (res.status === 503) {
 			return (
 				data.detail ||
-				"Fitur AI belum dikonfigurasi di server (GEMINI_API_KEY)."
+				"AI features are not configured on the server (GEMINI_API_KEY)."
 			);
 		}
 		if (res.status === 429) {
 			return (
-				data.detail || "Batas permintaan tercapai — coba lagi sebentar lagi."
+				data.detail || "Rate limit reached. Please try again shortly."
 			);
 		}
 		return data.detail || `Server error: ${res.status}`;

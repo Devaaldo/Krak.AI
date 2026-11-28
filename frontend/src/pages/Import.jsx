@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
-import { H, Markdown, StatusIcon } from "../lib/ui";
-import { s, useApp } from "../lib/style";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { AlertIcon, Markdown, StatusIcon } from "../lib/ui";
+import { useApp } from "../lib/style";
 import {
 	predictImage,
 	generateReport,
@@ -8,31 +9,26 @@ import {
 	validateImageFile,
 	urlToFile,
 } from "../lib/api";
+import {
+	MagneticButton,
+	Reveal,
+	SpotlightSurface,
+	WordReveal,
+} from "../components/animations/MotionPrimitives";
 
 const THRESHOLD = 70;
+const EASE = [0.22, 1, 0.36, 1];
 
-// Gambar contoh nyata dari dataset (Özgenel concrete crack), disajikan dari /public/samples.
 const SAMPLES = [
-	{
-		label: "Contoh retak",
-		src: "/samples/crack-1.jpg",
-		hover: "border-color:var(--danger-border);color:var(--danger-ink)",
-	},
-	{
-		label: "Permukaan mulus",
-		src: "/samples/clean-1.jpg",
-		hover: "border-color:var(--success-border);color:var(--success-ink)",
-	},
-	{
-		label: "Retak diagonal",
-		src: "/samples/crack-3.jpg",
-		hover: "border-color:var(--danger-border);color:var(--danger-ink)",
-	},
+	{ label: "Crack sample", src: "/samples/crack-1.jpg" },
+	{ label: "Clean surface", src: "/samples/clean-1.jpg" },
+	{ label: "Diagonal crack", src: "/samples/crack-3.jpg" },
 ];
 
 const ImportPage = () => {
+	const reduce = useReducedMotion();
 	const [stage, setStage] = useState("empty"); // empty | loading | result | error
-	const [result, setResult] = useState(null); // { label, confidence, gradcam, second_opinion }
+	const [result, setResult] = useState(null);
 	const [userSrc, setUserSrc] = useState(null);
 	const [errorMsg, setErrorMsg] = useState("");
 	const [drag, setDrag] = useState(false);
@@ -80,7 +76,7 @@ const ImportPage = () => {
 			setStage("result");
 		} catch (e) {
 			if (!mounted.current) return;
-			setErrorMsg(e.message || "Gagal menganalisis gambar.");
+			setErrorMsg(e.message || "Failed to analyze image.");
 			setStage("error");
 		}
 	};
@@ -105,10 +101,10 @@ const ImportPage = () => {
 
 	const runSample = async (src) => {
 		try {
-			const file = await urlToFile(src, "contoh.jpg");
+			const file = await urlToFile(src, "sample.jpg");
 			analyzeFile(file, src);
 		} catch {
-			rejectFile("Gagal memuat gambar contoh.");
+			rejectFile("Failed to load sample image.");
 		}
 	};
 
@@ -129,7 +125,7 @@ const ImportPage = () => {
 				label: result.label,
 				confidence: result.confidence,
 				metadata: {
-					sumber: "Import gambar",
+					source: "Image import",
 					second_opinion: !!result.second_opinion,
 				},
 			});
@@ -138,7 +134,7 @@ const ImportPage = () => {
 			setRepStage("ready");
 		} catch (e) {
 			if (!mounted.current) return;
-			setRepError(e.message || "Gagal membuat laporan.");
+			setRepError(e.message || "Failed to generate report.");
 			setRepStage("error");
 		}
 	};
@@ -149,7 +145,7 @@ const ImportPage = () => {
 		);
 		const a = document.createElement("a");
 		a.href = url;
-		a.download = "laporan-inspeksi-krakai.md";
+		a.download = "krakai-inspection-report.md";
 		a.addEventListener(
 			"click",
 			() => setTimeout(() => URL.revokeObjectURL(url), 0),
@@ -165,7 +161,7 @@ const ImportPage = () => {
 		setAdvCiteOpen(null);
 		setAdvTyping(true);
 		const ctx = result
-			? `Hasil deteksi terbaru: ${result.label}, confidence ${result.confidence}%.`
+			? `Latest detection result: ${result.label}, confidence ${result.confidence}%.`
 			: null;
 		try {
 			const res = await askAdvisor(text, ctx);
@@ -178,7 +174,7 @@ const ImportPage = () => {
 			if (!mounted.current) return;
 			setAdvMsgs((prev) => [
 				...prev,
-				{ role: "error", text: e.message || "Gagal memuat jawaban." },
+				{ role: "error", text: e.message || "Failed to load answer." },
 			]);
 		} finally {
 			if (mounted.current) setAdvTyping(false);
@@ -193,11 +189,6 @@ const ImportPage = () => {
 		: pos
 			? "var(--danger)"
 			: "var(--success)";
-	const dotHalo = uncertain
-		? "var(--warning-soft)"
-		: pos
-			? "var(--danger-soft)"
-			: "var(--success-soft)";
 	const barBg = uncertain
 		? "linear-gradient(90deg,var(--warning),var(--warning-ink))"
 		: pos
@@ -207,463 +198,544 @@ const ImportPage = () => {
 	const advEmpty = advMsgs.length === 0 && !advTyping;
 
 	return (
-		<div>
-			<section
-				style={s(
-					"max-width:1240px;margin:0 auto;padding:clamp(24px,4vw,44px) clamp(16px,4vw,40px) clamp(48px,6vw,72px)",
-				)}
-			>
-				<div style={s("margin-bottom:22px")}>
-					<div
-						style={s(
-							"font:600 12px 'IBM Plex Mono';color:var(--primary-ink);letter-spacing:.06em",
-						)}
-					>
-						IMPORT · ANALISIS GAMBAR
+		<div className="workspace-page">
+			<section className="container">
+				<Reveal>
+					<div className="page-hero-band">
+						<div>
+							<div className="hero-kicker-dark">Import · Static image analysis</div>
+							<h1 className="page-hero-title">
+								<WordReveal segments={[{ text: "Analyze one photo, inspect its spatial proof" }]} />
+							</h1>
+							<p className="page-hero-lead">
+								Upload a concrete surface photo or test a real field sample.
+								Wavelet-CNN runs on CPU and maps crack regions with Grad-CAM.
+							</p>
+						</div>
+						<div className="page-hero-meta">
+							<div className="dark-pill">Max 20 MB</div>
+							<div className="pill-lime tabular">30 req/min</div>
+						</div>
 					</div>
-					<h1
-						style={s(
-							"font-weight:600;font-size:clamp(26px,3.6vw,36px);letter-spacing:-.02em;margin:8px 0 0;color:var(--text)",
-						)}
-					>
-						Analisis satu gambar, dapatkan buktinya
-					</h1>
-				</div>
+				</Reveal>
 
-				<div
-					style={s(
-						"display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start",
-					)}
-				>
-					{/* LEFT */}
-					<div
-						style={s(
-							"flex:2 1 460px;min-width:300px;display:flex;flex-direction:column;gap:14px",
-						)}
-					>
-						{(stage === "empty" || stage === "error") && (
-							<>
-								<div
-									onDragOver={(e) => {
-										e.preventDefault();
-										if (!drag) setDrag(true);
-									}}
-									onDragLeave={() => setDrag(false)}
-									onDrop={onDrop}
+				<div className="workspace-grid">
+					{/* LEFT COLUMN */}
+					<div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+						<AnimatePresence mode="wait">
+							{(stage === "empty" || stage === "error") && (
+								<motion.div
+									key="drop"
+									initial={reduce ? { opacity: 1 } : { opacity: 0, y: 10 }}
+									animate={{ opacity: 1, y: 0 }}
+									exit={reduce ? { opacity: 0 } : { opacity: 0, y: -8 }}
+									transition={{ duration: reduce ? 0 : 0.25, ease: EASE }}
+									style={{ display: "flex", flexDirection: "column", gap: "14px" }}
+								>
+									<SpotlightSurface
+										className="panel-card"
+										style={{
+											borderStyle: "dashed",
+											borderWidth: "2px",
+											borderColor: drag ? "var(--primary)" : "var(--border-strong)",
+										}}
+									>
+										<motion.div
+											animate={drag && !reduce ? { scale: 1.01 } : { scale: 1 }}
+											onDragOver={(e) => {
+												e.preventDefault();
+												if (!drag) setDrag(true);
+											}}
+											onDragLeave={() => setDrag(false)}
+											onDrop={onDrop}
+											style={{
+												padding: "clamp(34px, 5vw, 56px) 24px",
+												display: "flex",
+												flexDirection: "column",
+												alignItems: "center",
+												gap: "14px",
+												textAlign: "center",
+											}}
+										>
+											{stage === "error" ? (
+												<div
+													style={{
+														width: "60px",
+														height: "60px",
+														borderRadius: "50%",
+														display: "flex",
+														alignItems: "center",
+														justifyContent: "center",
+														background: "var(--danger-soft)",
+														border: "1px solid var(--danger-border)",
+														color: "var(--danger-ink)",
+													}}
+												>
+													<svg
+														width="26"
+														height="26"
+														viewBox="0 0 24 24"
+														fill="none"
+														stroke="currentColor"
+														strokeWidth="1.7"
+														strokeLinecap="round"
+														strokeLinejoin="round"
+														aria-hidden="true"
+													>
+														<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+														<path d="M17 8l-5-5-5 5M12 3v12" />
+													</svg>
+												</div>
+											) : (
+												<div className="lime-icon-circle" style={{ width: "60px", height: "60px" }}>
+													<svg
+														width="26"
+														height="26"
+														viewBox="0 0 24 24"
+														fill="none"
+														stroke="currentColor"
+														strokeWidth="1.9"
+														strokeLinecap="round"
+														strokeLinejoin="round"
+														aria-hidden="true"
+													>
+														<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+														<path d="M17 8l-5-5-5 5M12 3v12" />
+													</svg>
+												</div>
+											)}
+
+											{stage === "error" ? (
+												<div role="alert">
+													<div style={{ fontWeight: 700, fontSize: "17px", color: "var(--text)" }}>
+														Analysis failed
+													</div>
+													<div
+														style={{
+															color: "var(--danger-ink)",
+															fontSize: "14px",
+															marginTop: "5px",
+															maxWidth: "380px",
+														}}
+													>
+														{errorMsg}
+													</div>
+												</div>
+											) : (
+												<div>
+													<div style={{ fontWeight: 700, fontSize: "18px", color: "var(--text)" }}>
+														Drag and drop a concrete photo here
+													</div>
+													<div style={{ color: "var(--muted)", fontSize: "14px", marginTop: "5px", maxWidth: "42ch" }}>
+														JPG or PNG up to 20 MB, shot perpendicular to the
+														surface for best accuracy.
+													</div>
+												</div>
+											)}
+
+											<label htmlFor="impFile" className="btn-lime" style={{ cursor: "pointer" }}>
+												{stage === "error" ? "Choose another file" : "Choose file"}
+											</label>
+											<input
+												type="file"
+												id="impFile"
+												accept="image/*"
+												onChange={onFilePick}
+												style={{ display: "none" }}
+											/>
+											<div className="font-mono" style={{ fontSize: "12px", color: "var(--faint)" }}>
+												Rate limit: 30 requests/minute
+											</div>
+										</motion.div>
+									</SpotlightSurface>
+
+									<div>
+										<div
+											className="font-mono"
+											style={{ fontSize: "12px", fontWeight: 600, color: "var(--muted)", marginBottom: "10px" }}
+										>
+											Or test a real field sample:
+										</div>
+										<div className="sample-thumb-grid">
+											{SAMPLES.map((smp) => (
+												<motion.button
+													key={smp.src}
+													type="button"
+													onClick={() => runSample(smp.src)}
+													whileHover={reduce ? undefined : { y: -2 }}
+													whileTap={reduce ? undefined : { scale: 0.98 }}
+													className="sample-thumb-btn"
+												>
+													<img
+														src={smp.src}
+														alt={smp.label}
+														style={{
+															width: "100%",
+															aspectRatio: "16/10",
+															objectFit: "cover",
+															borderRadius: "6px",
+														}}
+													/>
+													<span style={{ fontWeight: 600, fontSize: "13px", color: "var(--text)" }}>
+														{smp.label}
+													</span>
+													<span className="font-mono" style={{ fontSize: "12px", color: "var(--primary-ink)" }}>
+														Test sample
+													</span>
+												</motion.button>
+											))}
+										</div>
+									</div>
+								</motion.div>
+							)}
+
+							{stage === "loading" && (
+								<motion.div
+									key="loading"
+									role="status"
+									initial={reduce ? { opacity: 1 } : { opacity: 0 }}
+									animate={{ opacity: 1 }}
+									exit={{ opacity: 0 }}
+									className="panel-card cal-ticks console-viewport"
 									style={{
-										...s(
-											"background:var(--surface);border-radius:18px;padding:clamp(36px,6vw,64px) 24px;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;transition:border-color .2s",
-										),
-										border: `2px dashed ${drag ? "var(--primary)" : "var(--border-strong)"}`,
+										aspectRatio: "16/10",
+										position: "relative",
+										display: "flex",
+										alignItems: "center",
+										justifyContent: "center",
+										overflow: "hidden",
 									}}
 								>
 									<div
-										style={s(
-											`width:60px;height:60px;border-radius:16px;display:flex;align-items:center;justify-content:center;${stage === "error" ? "background:var(--danger-soft);border:1px solid var(--danger-border);color:var(--danger)" : "background:var(--primary-soft);border:1px solid var(--primary-border);color:var(--primary-ink)"}`,
-										)}
-									>
-										<svg
-											width="26"
-											height="26"
-											viewBox="0 0 24 24"
-											fill="none"
-											stroke="currentColor"
-											strokeWidth="1.7"
-											strokeLinecap="round"
-											strokeLinejoin="round"
-										>
-											<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-											<path d="M17 8l-5-5-5 5M12 3v12"></path>
-										</svg>
-									</div>
-									{stage === "error" ? (
-										<div>
-											<div
-												style={s(
-													"font-weight:600;font-size:17px;color:var(--text)",
-												)}
-											>
-												Gagal menganalisis
-											</div>
-											<div
-												style={s(
-													"color:var(--danger-ink);font-size:14px;margin-top:5px;max-width:380px",
-												)}
-											>
-												{errorMsg}
-											</div>
-										</div>
-									) : (
-										<div>
-											<div
-												style={s(
-													"font-weight:600;font-size:17px;color:var(--text)",
-												)}
-											>
-												Tarik &amp; letakkan foto beton di sini
-											</div>
-											<div
-												style={s(
-													"color:var(--muted);font-size:14px;margin-top:5px",
-												)}
-											>
-												JPG / PNG hingga 20 MB — difoto tegak lurus permukaan
-												untuk hasil terbaik.
-											</div>
-										</div>
-									)}
-									<H
-										as="label"
-										htmlFor="impFile"
-										style="display:inline-flex;align-items:center;gap:8px;background:var(--primary);color:var(--on-primary);font-weight:600;font-size:14px;padding:12px 22px;border-radius:11px;cursor:pointer;box-shadow:var(--shadow-sm)"
-										hover="filter:brightness(1.05)"
-									>
-										{stage === "error" ? "Pilih file lain" : "Pilih file"}
-									</H>
-									<input
-										type="file"
-										id="impFile"
-										accept="image/*"
-										onChange={onFilePick}
-										style={{ display: "none" }}
+										style={{
+											position: "absolute",
+											left: 0,
+											right: 0,
+											height: "2px",
+											background:
+												"linear-gradient(90deg, transparent, rgba(183, 243, 77, 0.95), transparent)",
+											animation: "klscan 2.4s ease-in-out infinite",
+										}}
+										aria-hidden="true"
 									/>
-									<div
-										style={s(
-											"font:500 11px 'IBM Plex Mono';color:var(--faint)",
-										)}
-									>
-										batas 30 permintaan/menit
-									</div>
-								</div>
-								<div
-									style={s(
-										"display:flex;flex-wrap:wrap;gap:8px;align-items:center",
-									)}
-								>
-									<span
-										style={s(
-											"font:500 12px 'IBM Plex Mono';color:var(--faint)",
-										)}
-									>
-										atau coba contoh:
-									</span>
-									{SAMPLES.map((smp) => (
-										<H
-											key={smp.src}
-											as="button"
-											onClick={() => runSample(smp.src)}
-											style="background:var(--surface);border:1px solid var(--border);border-radius:100px;padding:8px 15px;font:500 13px 'IBM Plex Sans';color:var(--text-2)"
-											hover={smp.hover}
-										>
-											{smp.label}
-										</H>
-									))}
-								</div>
-							</>
-						)}
-
-						{stage === "loading" && (
-							<div
-								style={s(
-									"background:var(--surface);border:1px solid var(--border);border-radius:18px;overflow:hidden",
-								)}
-							>
-								<div
-									style={s(
-										"aspect-ratio:16/10;position:relative;background:linear-gradient(90deg,var(--surface-3) 25%,var(--surface-2) 37%,var(--surface-3) 63%);background-size:560px 100%;animation:klshimmer 1.3s linear infinite;display:flex;align-items:center;justify-content:center",
-									)}
-								>
-									<div
-										style={s(
-											"display:flex;flex-direction:column;align-items:center;gap:14px",
-										)}
-									>
+									<div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "14px", padding: "24px", textAlign: "center" }}>
 										<div
-											style={s(
-												"width:40px;height:40px;border-radius:50%;border:3px solid var(--border);border-top-color:var(--primary);animation:klspin .8s linear infinite",
-											)}
-										></div>
-										<div
-											style={s(
-												"font:600 13px 'IBM Plex Mono';color:var(--muted)",
-											)}
-										>
-											Menganalisis… wavelet → CNN → Grad-CAM
+											style={{
+												width: "42px",
+												height: "42px",
+												borderRadius: "50%",
+												border: "3px solid rgba(255, 255, 255, 0.2)",
+												borderTopColor: "var(--lime)",
+												animation: "klspin .8s linear infinite",
+											}}
+											aria-hidden="true"
+										/>
+										<div className="font-mono" style={{ fontSize: "13px", fontWeight: 600, color: "#FFFFFF" }}>
+											Analyzing: Wavelet, LightCrackCNN, Grad-CAM
 										</div>
 									</div>
-								</div>
-								<div
-									style={s(
-										"padding:16px;display:flex;flex-direction:column;gap:9px",
-									)}
-								>
-									<div
-										style={s(
-											"height:14px;width:40%;border-radius:7px;background:var(--surface-3)",
-										)}
-									></div>
-									<div
-										style={s(
-											"height:10px;width:70%;border-radius:5px;background:var(--surface-3)",
-										)}
-									></div>
-								</div>
-							</div>
-						)}
+								</motion.div>
+							)}
 
-						{stage === "result" && result && (
-							<>
-								<div
-									style={s(
-										"background:var(--surface);border:1px solid var(--border);border-radius:18px;overflow:hidden;box-shadow:var(--shadow-sm)",
-									)}
+							{stage === "result" && result && (
+								<motion.div
+									key="result"
+									initial={reduce ? { opacity: 1 } : { opacity: 0, y: 12 }}
+									animate={{ opacity: 1, y: 0 }}
+									exit={{ opacity: 0 }}
+									transition={{ duration: reduce ? 0 : 0.3, ease: EASE }}
+									style={{ display: "flex", flexDirection: "column", gap: "14px" }}
 								>
-									<div
-										style={s(
-											"position:relative;aspect-ratio:16/10;background:#1a1917;overflow:hidden",
-										)}
-									>
-										{userSrc && (
-											<img
-												src={userSrc}
-												alt="Gambar yang diunggah"
-												style={s(
-													"position:absolute;inset:0;width:100%;height:100%;object-fit:cover",
-												)}
-											/>
-										)}
-										{result.gradcam && (
-											<img
-												src={`data:image/jpeg;base64,${result.gradcam}`}
-												alt="Overlay Grad-CAM"
+									<div className="panel-card cal-ticks">
+										<div
+											style={{
+												position: "relative",
+												aspectRatio: "16/10",
+												background: "#141918",
+												overflow: "hidden",
+											}}
+										>
+											{userSrc && (
+												<img
+													src={userSrc}
+													alt="Uploaded concrete image"
+													style={{
+														position: "absolute",
+														inset: 0,
+														width: "100%",
+														height: "100%",
+														objectFit: "cover",
+													}}
+												/>
+											)}
+											{result.gradcam && (
+												<img
+													src={`data:image/jpeg;base64,${result.gradcam}`}
+													alt="Grad-CAM Overlay"
+													style={{
+														position: "absolute",
+														inset: 0,
+														width: "100%",
+														height: "100%",
+														objectFit: "cover",
+														transition: "opacity 0.25s ease",
+														opacity: heatOp,
+													}}
+												/>
+											)}
+											<div
+												className="font-mono"
 												style={{
-													...s(
-														"position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:opacity .3s",
-													),
-													opacity: heatOp,
+													position: "absolute",
+													top: "12px",
+													right: "12px",
+													background: "rgba(18, 23, 22, 0.8)",
+													color: "#FFFFFF",
+													fontWeight: 600,
+													fontSize: "12px",
+													padding: "6px 10px",
+													borderRadius: "6px",
 												}}
-											/>
-										)}
-										<div
-											style={s(
-												"position:absolute;top:12px;right:12px;display:inline-flex;align-items:center;gap:6px;background:rgba(16,24,23,.72);backdrop-filter:blur(6px);color:#fff;font:600 10px 'IBM Plex Mono';padding:6px 10px;border-radius:7px",
-											)}
-										>
-											GRAD-CAM {showCam ? "ON" : "OFF"}
+											>
+												GRAD-CAM {showCam ? "ON" : "OFF"}
+											</div>
 										</div>
-									</div>
-									<div
-										style={s(
-											"display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:13px 16px;border-top:1px solid var(--border)",
-										)}
-									>
-										<button
-											onClick={() => setShowCam((v) => !v)}
-											role="switch"
-											aria-checked={showCam}
-											style={s(
-												"display:inline-flex;align-items:center;gap:8px;background:none;border:0;padding:4px;font:600 12px 'IBM Plex Mono';color:var(--text-2)",
-											)}
+
+										<div
+											style={{
+												display: "flex",
+												flexWrap: "wrap",
+												alignItems: "center",
+												gap: "14px",
+												padding: "12px 16px",
+												borderTop: "1px solid var(--border)",
+											}}
 										>
-											<span
+											<button
+												type="button"
+												onClick={() => setShowCam((v) => !v)}
+												role="switch"
+												aria-checked={showCam}
 												style={{
-													...s(
-														"position:relative;width:34px;height:20px;border-radius:100px;transition:background .2s",
-													),
-													background: showCam
-														? "var(--primary)"
-														: "var(--border-strong)",
+													display: "inline-flex",
+													alignItems: "center",
+													gap: "9px",
+													minHeight: "44px",
+													background: "none",
+													border: 0,
+													padding: "4px",
+													font: "600 12px var(--font-mono)",
+													color: "var(--text-2)",
 												}}
 											>
 												<span
 													style={{
-														...s(
-															"position:absolute;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:left .2s",
-														),
-														left: showCam ? "16px" : "2px",
+														position: "relative",
+														width: "38px",
+														height: "22px",
+														borderRadius: "100px",
+														background: showCam ? "var(--primary)" : "var(--border-strong)",
+														display: "flex",
+														alignItems: "center",
+														padding: "2px",
+														justifyContent: showCam ? "flex-end" : "flex-start",
 													}}
-												></span>
-											</span>
-											GRAD-CAM
-										</button>
-										<div
-											style={s(
-												"flex:1;display:flex;align-items:center;gap:10px;min-width:150px",
-											)}
-										>
-											<span
-												style={s(
-													"font:500 11px 'IBM Plex Mono';color:var(--faint)",
-												)}
+												>
+													<motion.span
+														layout
+														transition={
+															reduce
+																? { duration: 0 }
+																: { type: "spring", stiffness: 450, damping: 28 }
+														}
+														style={{
+															width: "18px",
+															height: "18px",
+															borderRadius: "50%",
+															background: "#FFFFFF",
+															boxShadow: "0 1px 3px rgba(0,0,0,0.3)",
+														}}
+													/>
+												</span>
+												<span>GRAD-CAM</span>
+											</button>
+
+											<div
+												style={{
+													flex: 1,
+													display: "flex",
+													alignItems: "center",
+													gap: "10px",
+													minWidth: "150px",
+												}}
 											>
-												opacity
-											</span>
-											<input
-												type="range"
-												min="0"
-												max="100"
-												value={camOp}
-												onChange={(e) => setCamOp(Number(e.target.value))}
-												aria-label="Opasitas heatmap"
-												style={s(
-													"flex:1;accent-color:var(--primary);height:5px",
-												)}
+												<label
+													htmlFor="import-opacity"
+													className="font-mono"
+													style={{ fontSize: "12px", color: "var(--muted)" }}
+												>
+													Opacity
+												</label>
+												<input
+													id="import-opacity"
+													type="range"
+													min="0"
+													max="100"
+													value={camOp}
+													onChange={(e) => setCamOp(Number(e.target.value))}
+													aria-label="Heatmap opacity"
+													style={{ flex: 1, accentColor: "var(--primary)", minHeight: "44px" }}
+												/>
+												<span
+													className="font-mono tabular"
+													style={{
+														fontSize: "12px",
+														fontWeight: 600,
+														color: "var(--primary-ink)",
+														minWidth: "36px",
+														textAlign: "right",
+													}}
+												>
+													{camOp}%
+												</span>
+											</div>
+
+											<button type="button" onClick={reset} className="btn-secondary">
+												<svg
+													width="14"
+													height="14"
+													viewBox="0 0 24 24"
+													fill="none"
+													stroke="currentColor"
+													strokeWidth="2"
+													strokeLinecap="round"
+													strokeLinejoin="round"
+													aria-hidden="true"
+												>
+													<path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+													<path d="M3 3v5h5" />
+												</svg>
+												<span>Analyze another</span>
+											</button>
+										</div>
+									</div>
+
+									<div className="panel-card panel-pad">
+										<div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+											<StatusIcon
+												kind={uncertain ? "uncertain" : pos ? "crack" : "safe"}
+												color={dotColor}
+												size={20}
 											/>
-											<span
-												style={s(
-													"font:600 11px 'IBM Plex Mono';color:var(--primary-ink);min-width:34px;text-align:right",
-												)}
+											<div style={{ fontWeight: 700, fontSize: "19px", color: "var(--text)" }}>
+												{uncertain
+													? "Crack indication (uncertain)"
+													: pos
+														? "Crack detected"
+														: "No crack detected"}
+											</div>
+											<div
+												className="tabular font-display"
+												style={{
+													marginLeft: "auto",
+													fontWeight: 700,
+													fontSize: "27px",
+													color: dotColor,
+												}}
 											>
-												{camOp}%
-											</span>
+												{Math.round(conf)}
+												<span style={{ fontSize: "15px" }}>%</span>
+											</div>
 										</div>
-										<H
-											as="button"
-											onClick={reset}
-											style="display:inline-flex;align-items:center;gap:7px;background:var(--surface);color:var(--text);border:1px solid var(--border-strong);font-weight:600;font-size:13px;padding:9px 15px;border-radius:10px"
-											hover="background:var(--surface-3)"
+										<div
+											style={{
+												height: "8px",
+												background: "var(--surface-3)",
+												borderRadius: "4px",
+												marginTop: "13px",
+												overflow: "hidden",
+											}}
 										>
-											↺ Analisis lain
-										</H>
+											<motion.div
+												initial={{ width: 0 }}
+												animate={{ width: `${conf}%` }}
+												transition={{ duration: reduce ? 0 : 0.55, ease: EASE }}
+												style={{
+													height: "100%",
+													borderRadius: "4px",
+													background: barBg,
+												}}
+											/>
+										</div>
+										<div
+											className="font-mono"
+											style={{
+												display: "flex",
+												justifyContent: "space-between",
+												fontSize: "12px",
+												color: "var(--muted)",
+												marginTop: "8px",
+											}}
+										>
+											<span>confidence</span>
+											<span>{result.label}</span>
+										</div>
 									</div>
-								</div>
 
-								<div
-									style={s(
-										"background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px;box-shadow:var(--shadow-sm)",
+									{result.second_opinion && (
+										<div
+											style={{
+												background: "var(--warning-soft)",
+												border: "1px solid var(--warning-border)",
+												borderRadius: "var(--r-card)",
+												padding: "18px 20px",
+											}}
+										>
+											<div style={{ display: "flex", alignItems: "center", gap: "9px", flexWrap: "wrap" }}>
+												<AlertIcon color="var(--warning-ink)" size={17} />
+												<div style={{ fontWeight: 700, fontSize: "14.5px", color: "var(--warning-ink)" }}>
+													Second Opinion: model uncertain ({Math.round(conf)}% &lt;{" "}
+													{Math.round(result.second_opinion.triggered_below)}%)
+												</div>
+												<div
+													className="tag-chip"
+													style={{
+														marginLeft: "auto",
+														color: "var(--warning-ink)",
+														borderColor: "var(--warning-border)",
+													}}
+												>
+													{result.second_opinion.source}
+												</div>
+											</div>
+											<div style={{ margin: "11px 0 0", fontSize: "13.5px", lineHeight: 1.6, color: "var(--warning-ink)" }}>
+												<Markdown text={result.second_opinion.text} />
+											</div>
+											<div className="font-mono" style={{ fontSize: "12px", color: "var(--warning-ink)", marginTop: "10px" }}>
+												AI output, must be verified by a licensed engineer.
+											</div>
+										</div>
 									)}
-								>
-									<div style={s("display:flex;align-items:center;gap:11px")}>
-										<span
-											style={{
-												...s("width:12px;height:12px;border-radius:50%"),
-												background: dotColor,
-												boxShadow: `0 0 0 4px ${dotHalo}`,
-											}}
-										></span>
-										<StatusIcon
-											kind={uncertain ? "uncertain" : pos ? "crack" : "safe"}
-											color={dotColor}
-											size={18}
-										/>
-										<div
-											style={s(
-												"font-weight:700;font-size:19px;color:var(--text);letter-spacing:-.01em",
-											)}
-										>
-											{uncertain
-												? "Indikasi retak (ragu)"
-												: pos
-													? "Retak terdeteksi"
-													: "Tidak ada retak"}
-										</div>
-										<div
-											style={{
-												...s(
-													"margin-left:auto;font:700 27px 'IBM Plex Sans';letter-spacing:-.02em",
-												),
-												color: dotColor,
-											}}
-										>
-											{Math.round(conf)}
-											<span style={{ fontSize: "15px" }}>%</span>
-										</div>
-									</div>
-									<div
-										style={s(
-											"height:8px;background:var(--surface-3);border-radius:5px;margin-top:13px;position:relative;overflow:hidden",
-										)}
-									>
-										<div
-											style={{
-												...s(
-													"position:absolute;left:0;top:0;bottom:0;border-radius:5px;transition:width .6s",
-												),
-												width: conf + "%",
-												background: barBg,
-											}}
-										></div>
-									</div>
-									<div
-										style={s(
-											"display:flex;justify-content:space-between;font:500 10.5px 'IBM Plex Mono';color:var(--faint);margin-top:7px",
-										)}
-									>
-										<span>confidence</span>
-										<span>{result.label}</span>
-									</div>
-								</div>
-
-								{result.second_opinion && (
-									<div
-										style={s(
-											"background:var(--warning-soft);border:1px solid var(--warning-border);border-radius:16px;padding:18px 20px",
-										)}
-									>
-										<div
-											style={s(
-												"display:flex;align-items:center;gap:9px;flex-wrap:wrap",
-											)}
-										>
-											<span
-												style={s(
-													"width:8px;height:8px;border-radius:50%;background:var(--warning)",
-												)}
-											></span>
-											<div
-												style={s(
-													"font-weight:700;font-size:14.5px;color:var(--warning-ink)",
-												)}
-											>
-												Second Opinion — model ragu ({Math.round(conf)}% &lt;{" "}
-												{Math.round(result.second_opinion.triggered_below)}%)
-											</div>
-											<div
-												style={s(
-													"margin-left:auto;font:600 10.5px 'IBM Plex Mono';background:var(--surface);color:var(--warning-ink);border:1px solid var(--warning-border);padding:4px 9px;border-radius:7px",
-												)}
-											>
-												{result.second_opinion.source}
-											</div>
-										</div>
-										<div
-											style={s(
-												"margin:11px 0 0;font-size:13.5px;line-height:1.6;color:var(--warning-ink)",
-											)}
-										>
-											<Markdown text={result.second_opinion.text} />
-										</div>
-										<div
-											style={s(
-												"font:500 10.5px 'IBM Plex Mono';color:var(--warning-ink);opacity:.7;margin-top:10px",
-											)}
-										>
-											⚠ Output AI — verifikasi oleh engineer berlisensi.
-										</div>
-									</div>
-								)}
-							</>
-						)}
+								</motion.div>
+							)}
+						</AnimatePresence>
 					</div>
 
-					{/* RIGHT: report + advisor */}
-					<div
-						style={s(
-							"flex:1 1 340px;min-width:300px;display:flex;flex-direction:column;gap:14px",
-						)}
-					>
+					{/* RIGHT COLUMN: REPORT + ADVISOR */}
+					<div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
 						{/* REPORT */}
-						<div
-							style={s(
-								"background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow-sm);overflow:hidden",
-							)}
-						>
+						<div className="panel-card">
 							<div
-								style={s(
-									"display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 18px;border-bottom:1px solid var(--border)",
-								)}
+								style={{
+									display: "flex",
+									alignItems: "center",
+									justifyContent: "space-between",
+									gap: "10px",
+									padding: "15px 18px",
+									borderBottom: "1px solid var(--border)",
+								}}
 							>
-								<div style={s("display:flex;align-items:center;gap:9px")}>
+								<div style={{ display: "flex", alignItems: "center", gap: "9px" }}>
 									<svg
 										width="17"
 										height="17"
@@ -673,146 +745,117 @@ const ImportPage = () => {
 										strokeWidth="1.8"
 										strokeLinecap="round"
 										strokeLinejoin="round"
+										aria-hidden="true"
 									>
-										<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-										<path d="M14 2v6h6M9 14h6M9 17h4"></path>
+										<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+										<path d="M14 2v6h6M9 14h6M9 17h4" />
 									</svg>
-									<div
-										style={s(
-											"font-weight:600;font-size:14.5px;color:var(--text)",
-										)}
-									>
-										Laporan inspeksi
-									</div>
+									<span style={{ fontWeight: 600, fontSize: "14.5px", color: "var(--text)" }}>
+										Inspection report
+									</span>
 								</div>
-								<div
-									style={s("font:500 10px 'IBM Plex Mono';color:var(--faint)")}
-								>
-									10 req/menit
-								</div>
+								<span className="font-mono" style={{ fontSize: "12px", color: "var(--faint)" }}>
+									10 req/min
+								</span>
 							</div>
+
 							{repStage === "idle" && (
-								<div style={s("padding:20px 18px")}>
+								<div style={{ padding: "18px" }}>
 									{stage === "result" ? (
 										<>
-											<p
-												style={s(
-													"margin:0 0 14px;font-size:13.5px;line-height:1.55;color:var(--muted)",
-												)}
-											>
-												Rangkum hasil deteksi ini menjadi laporan Markdown siap
-												unduh.
+											<p style={{ margin: "0 0 14px", fontSize: "13.5px", lineHeight: 1.55, color: "var(--muted)" }}>
+												Summarize this detection into a downloadable Markdown report.
 											</p>
 											{genaiOff ? (
 												<div
-													style={s(
-														"font:500 12px 'IBM Plex Mono';color:var(--warning-ink);background:var(--warning-soft);border:1px solid var(--warning-border);border-radius:10px;padding:10px 12px",
-													)}
+													className="font-mono"
+													style={{
+														fontSize: "12px",
+														color: "var(--warning-ink)",
+														background: "var(--warning-soft)",
+														border: "1px solid var(--warning-border)",
+														borderRadius: "var(--r-ctrl)",
+														padding: "10px 12px",
+													}}
 												>
-													Fitur AI belum aktif di server.
+													AI features are not active on the server.
 												</div>
 											) : (
-												<button
-													onClick={genReport}
-													style={s(
-														"width:100%;background:var(--primary);color:var(--on-primary);border:0;font-weight:600;font-size:14px;padding:12px;border-radius:11px",
-													)}
-												>
-													Buat laporan
-												</button>
+												<MagneticButton onClick={genReport} className="btn-lime" style={{ width: "100%" }}>
+													Generate report
+												</MagneticButton>
 											)}
 										</>
 									) : (
-										<p
-											style={s(
-												"margin:0;font-size:13.5px;line-height:1.55;color:var(--faint)",
-											)}
-										>
-											Analisis sebuah gambar terlebih dahulu — tombol laporan
-											aktif setelah ada hasil.
+										<p style={{ margin: 0, fontSize: "13.5px", lineHeight: 1.55, color: "var(--muted)" }}>
+											Analyze an image first. The report button unlocks once a
+											detection result is ready.
 										</p>
 									)}
 								</div>
 							)}
+
 							{repStage === "loading" && (
-								<div
-									style={s(
-										"padding:20px 18px;display:flex;flex-direction:column;gap:9px",
-									)}
-								>
-									<div
-										style={s(
-											"display:flex;align-items:center;gap:9px;margin-bottom:4px",
-										)}
-									>
+								<div role="status" style={{ padding: "18px", display: "flex", flexDirection: "column", gap: "10px" }}>
+									<div style={{ display: "flex", alignItems: "center", gap: "9px" }}>
 										<div
-											style={s(
-												"width:15px;height:15px;border-radius:50%;border:2px solid var(--border);border-top-color:var(--primary);animation:klspin .8s linear infinite",
-											)}
-										></div>
-										<span
-											style={s(
-												"font:600 12px 'IBM Plex Mono';color:var(--muted)",
-											)}
-										>
-											Menyusun laporan…
+											style={{
+												width: "15px",
+												height: "15px",
+												borderRadius: "50%",
+												border: "2px solid var(--border)",
+												borderTopColor: "var(--primary)",
+												animation: "klspin .8s linear infinite",
+											}}
+											aria-hidden="true"
+										/>
+										<span className="font-mono" style={{ fontSize: "12px", fontWeight: 600, color: "var(--muted)" }}>
+											Drafting inspection report...
 										</span>
 									</div>
-									<div
-										style={s(
-											"height:11px;width:82%;border-radius:6px;background:var(--surface-3)",
-										)}
-									></div>
-									<div
-										style={s(
-											"height:11px;width:64%;border-radius:6px;background:var(--surface-3)",
-										)}
-									></div>
-									<div
-										style={s(
-											"height:11px;width:74%;border-radius:6px;background:var(--surface-3)",
-										)}
-									></div>
+									<div style={{ height: "11px", width: "84%", borderRadius: "4px", background: "var(--surface-3)" }} />
+									<div style={{ height: "11px", width: "68%", borderRadius: "4px", background: "var(--surface-3)" }} />
 								</div>
 							)}
+
 							{repStage === "error" && (
-								<div style={s("padding:20px 18px")}>
-									<p
-										style={s(
-											"margin:0 0 12px;font-size:13px;line-height:1.55;color:var(--danger-ink)",
-										)}
-									>
+								<div role="alert" style={{ padding: "18px" }}>
+									<p style={{ margin: "0 0 12px", fontSize: "13.5px", lineHeight: 1.55, color: "var(--danger-ink)" }}>
 										{repError}
 									</p>
-									<H
-										as="button"
-										onClick={genReport}
-										style="background:var(--surface);color:var(--text);border:1px solid var(--border-strong);font-weight:600;font-size:13.5px;padding:10px 16px;border-radius:10px"
-										hover="background:var(--surface-3)"
-									>
-										Coba lagi
-									</H>
+									<button type="button" onClick={genReport} className="btn-secondary">
+										Try again
+									</button>
 								</div>
 							)}
+
 							{repStage === "ready" && (
 								<>
 									<div
-										style={s(
-											"max-height:290px;overflow-y:auto;padding:16px 18px;font-size:13px;line-height:1.6;color:var(--text-2)",
-										)}
+										style={{
+											maxHeight: "290px",
+											overflowY: "auto",
+											padding: "16px 18px",
+											fontSize: "13.5px",
+											lineHeight: 1.6,
+											color: "var(--text-2)",
+										}}
 									>
 										<Markdown text={repMd} />
 									</div>
 									<div
-										style={s(
-											"padding:12px 18px;border-top:1px solid var(--border);display:flex;gap:9px",
-										)}
+										style={{
+											padding: "12px 18px",
+											borderTop: "1px solid var(--border)",
+											display: "flex",
+											gap: "9px",
+										}}
 									>
-										<H
-											as="button"
+										<button
+											type="button"
 											onClick={downloadReport}
-											style="flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;background:var(--primary);color:var(--on-primary);border:0;font-weight:600;font-size:13.5px;padding:11px;border-radius:10px"
-											hover="filter:brightness(1.05)"
+											className="btn-lime"
+											style={{ flex: 1 }}
 										>
 											<svg
 												width="14"
@@ -823,36 +866,51 @@ const ImportPage = () => {
 												strokeWidth="2"
 												strokeLinecap="round"
 												strokeLinejoin="round"
+												aria-hidden="true"
 											>
-												<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"></path>
+												<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
 											</svg>
-											Unduh .md
-										</H>
-										<H
-											as="button"
+											<span>Download .md</span>
+										</button>
+										<button
+											type="button"
 											onClick={genReport}
-											style="background:var(--surface);color:var(--text-2);border:1px solid var(--border-strong);font-weight:600;font-size:13.5px;padding:11px 14px;border-radius:10px"
-											hover="background:var(--surface-3)"
+											aria-label="Regenerate report"
+											className="icon-btn"
 										>
-											↺
-										</H>
+											<svg
+												width="15"
+												height="15"
+												viewBox="0 0 24 24"
+												fill="none"
+												stroke="currentColor"
+												strokeWidth="2"
+												strokeLinecap="round"
+												strokeLinejoin="round"
+												aria-hidden="true"
+											>
+												<path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+												<path d="M3 3v5h5" />
+											</svg>
+										</button>
 									</div>
 								</>
 							)}
 						</div>
 
 						{/* ADVISOR */}
-						<div
-							style={s(
-								"background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow-sm);overflow:hidden;display:flex;flex-direction:column",
-							)}
-						>
+						<div className="panel-card" style={{ display: "flex", flexDirection: "column" }}>
 							<div
-								style={s(
-									"display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 18px;border-bottom:1px solid var(--border)",
-								)}
+								style={{
+									display: "flex",
+									alignItems: "center",
+									justifyContent: "space-between",
+									gap: "10px",
+									padding: "15px 18px",
+									borderBottom: "1px solid var(--border)",
+								}}
 							>
-								<div style={s("display:flex;align-items:center;gap:9px")}>
+								<div style={{ display: "flex", alignItems: "center", gap: "9px" }}>
 									<svg
 										width="17"
 										height="17"
@@ -862,243 +920,231 @@ const ImportPage = () => {
 										strokeWidth="1.8"
 										strokeLinecap="round"
 										strokeLinejoin="round"
+										aria-hidden="true"
 									>
-										<path d="M21 11.5a8.38 8.38 0 0 1-9 8.3 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7A8.38 8.38 0 0 1 12 3a8.5 8.5 0 0 1 9 8.5z"></path>
+										<path d="M21 11.5a8.38 8.38 0 0 1-9 8.3 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7A8.38 8.38 0 0 1 12 3a8.5 8.5 0 0 1 9 8.5z" />
 									</svg>
-									<div
-										style={s(
-											"font-weight:600;font-size:14.5px;color:var(--text)",
-										)}
-									>
+									<span style={{ fontWeight: 600, fontSize: "14.5px", color: "var(--text)" }}>
 										Advisor{" "}
-										<span
-											style={s(
-												"font:500 11px 'IBM Plex Mono';color:var(--faint)",
-											)}
-										>
-											RAG + sitasi
+										<span className="font-mono" style={{ fontSize: "12px", fontWeight: 500, color: "var(--faint)" }}>
+											RAG + citations
 										</span>
-									</div>
+									</span>
 								</div>
-								<div
-									style={s("font:500 10px 'IBM Plex Mono';color:var(--faint)")}
-								>
-									15 req/menit
-								</div>
+								<span className="font-mono" style={{ fontSize: "12px", color: "var(--faint)" }}>
+									15 req/min
+								</span>
 							</div>
+
 							<div
-								style={s(
-									"padding:14px 16px;display:flex;flex-direction:column;gap:12px;max-height:340px;overflow-y:auto",
-								)}
+								style={{
+									padding: "14px 16px",
+									display: "flex",
+									flexDirection: "column",
+									gap: "12px",
+									maxHeight: "340px",
+									overflowY: "auto",
+								}}
 							>
 								{advEmpty && (
 									<>
-										<div
-											style={s(
-												"font-size:13px;line-height:1.55;color:var(--muted)",
-											)}
-										>
-											Tanya apa pun soal retak beton — jawaban menyertakan
-											sitasi knowledge base.
+										<div style={{ fontSize: "13.5px", lineHeight: 1.55, color: "var(--muted)" }}>
+											{genaiOff
+												? "Advisor requires Gemini services enabled on the backend to answer questions."
+												: "Ask technical questions on concrete cracking. Answers include citations from the knowledge base."}
 										</div>
-										<div style={s("display:flex;flex-wrap:wrap;gap:7px")}>
-											<H
-												as="button"
-												onClick={() =>
-													advSend("Kapan retak dianggap struktural?")
-												}
-												style="background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:100px;padding:7px 13px;font:500 12.5px 'IBM Plex Sans';color:var(--primary-ink)"
-												hover="filter:brightness(.97)"
-											>
-												Kapan retak dianggap struktural?
-											</H>
-											<H
-												as="button"
-												onClick={() =>
-													advSend("Bagaimana cara mengukur lebar retak?")
-												}
-												style="background:var(--primary-soft);border:1px solid var(--primary-border);border-radius:100px;padding:7px 13px;font:500 12.5px 'IBM Plex Sans';color:var(--primary-ink)"
-												hover="filter:brightness(.97)"
-											>
-												Cara mengukur lebar retak?
-											</H>
-										</div>
+										{!genaiOff && (
+											<div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+												<button
+													type="button"
+													onClick={() => advSend("When is a crack considered structural?")}
+													className="chip-btn"
+												>
+													When is a crack considered structural?
+												</button>
+												<button
+													type="button"
+													onClick={() => advSend("How do you measure crack width?")}
+													className="chip-btn"
+												>
+													How to measure crack width?
+												</button>
+											</div>
+										)}
 									</>
 								)}
+
 								{advMsgs.map((m, i) => {
 									const isUser = m.role === "user";
 									if (m.role === "error") {
 										return (
 											<div
 												key={i}
-												style={s(
-													"display:flex;gap:9px;align-items:flex-start;background:var(--warning-soft);border:1px solid var(--warning-border);border-radius:12px;padding:11px 13px",
-												)}
+												role="alert"
+												style={{
+													display: "flex",
+													gap: "9px",
+													alignItems: "flex-start",
+													background: "var(--warning-soft)",
+													border: "1px solid var(--warning-border)",
+													borderRadius: "var(--r-ctrl)",
+													padding: "11px 13px",
+												}}
 											>
-												<svg
-													width="14"
-													height="14"
-													viewBox="0 0 24 24"
-													fill="none"
-													stroke="var(--warning-ink)"
-													strokeWidth="2"
-													strokeLinecap="round"
-													style={s("flex-shrink:0;margin-top:2px")}
-												>
-													<circle cx="12" cy="12" r="10"></circle>
-													<path d="M12 8v4M12 16h.01"></path>
-												</svg>
-												<span
-													style={s(
-														"font-size:12.5px;line-height:1.5;color:var(--warning-ink)",
-													)}
-												>
+												<AlertIcon color="var(--warning-ink)" size={15} />
+												<span style={{ fontSize: "13px", lineHeight: 1.5, color: "var(--warning-ink)" }}>
 													{m.text}
 												</span>
 											</div>
 										);
 									}
 									return (
-										<div
+										<motion.div
 											key={i}
+											initial={reduce ? { opacity: 1 } : { opacity: 0, y: 8 }}
+											animate={{ opacity: 1, y: 0 }}
+											transition={{ duration: reduce ? 0 : 0.22 }}
 											style={{
-												...s("display:flex;flex-direction:column;gap:6px"),
+												display: "flex",
+												flexDirection: "column",
+												gap: "6px",
 												alignItems: isUser ? "flex-end" : "flex-start",
 											}}
 										>
 											<div
 												style={{
-													...s(
-														"max-width:88%;border-radius:13px;padding:10px 13px;font-size:13.5px;line-height:1.55",
-													),
-													background: isUser
-														? "var(--primary)"
-														: "var(--surface-2)",
-													border: `1px solid ${isUser ? "var(--primary)" : "var(--border)"}`,
-													color: isUser ? "var(--on-primary)" : "var(--text-2)",
-													borderRadius: isUser
-														? "13px 13px 4px 13px"
-														: "13px 13px 13px 4px",
+													maxWidth: "88%",
+													padding: "10px 13px",
+													fontSize: "13.5px",
+													lineHeight: 1.55,
+													background: isUser ? "var(--primary-deep)" : "var(--surface-2)",
+													border: isUser
+														? "1px solid rgba(183, 243, 77, 0.28)"
+														: "1px solid var(--border)",
+													color: isUser ? "#FFFFFF" : "var(--text-2)",
+													borderRadius: isUser ? "12px 12px 4px 12px" : "12px 12px 12px 4px",
 												}}
 											>
 												{isUser ? m.text : <Markdown text={m.text} />}
 											</div>
 											{m.cites && m.cites.length > 0 && (
 												<>
-													<div
-														style={s(
-															"display:flex;flex-wrap:wrap;gap:6px;max-width:88%",
-														)}
-													>
+													<div style={{ display: "flex", flexWrap: "wrap", gap: "6px", maxWidth: "88%" }}>
 														{m.cites.map((c, j) => {
 															const key = i + "-" + j;
 															const open = advCiteOpen === key;
 															return (
-																<H
+																<button
 																	key={j}
-																	as="button"
-																	onClick={() =>
-																		setAdvCiteOpen((prev) =>
-																			prev === key ? null : key,
-																		)
-																	}
-																	style="display:inline-flex;align-items:center;gap:5px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:5px 9px;font:500 10.5px 'IBM Plex Mono';color:var(--muted)"
-																	hover="border-color:var(--primary-border);color:var(--primary-ink)"
+																	type="button"
+																	onClick={() => setAdvCiteOpen((prev) => (prev === key ? null : key))}
+																	aria-expanded={open}
+																	className="tag-chip"
+																	style={{ minHeight: "44px" }}
 																>
-																	<svg
-																		width="10"
-																		height="10"
-																		viewBox="0 0 24 24"
-																		fill="none"
-																		stroke="currentColor"
-																		strokeWidth="2"
-																	>
-																		<path d="M14 3v5h5"></path>
-																		<path d="M19 21H5V3h9l5 5v13z"></path>
+																	<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+																		<path d="M14 3v5h5" />
+																		<path d="M19 21H5V3h9l5 5v13z" />
 																	</svg>
-																	{c.source} {open ? "−" : "+"}
-																</H>
+																	<span>{c.source}</span>
+																	<span>{open ? "-" : "+"}</span>
+																</button>
 															);
 														})}
 													</div>
-													{m.cites.map((c, j) => {
-														const key = i + "-" + j;
-														return advCiteOpen === key ? (
-															<div
-																key={"snip" + j}
-																style={s(
-																	"max-width:88%;font-size:12px;line-height:1.55;color:var(--muted);font-style:italic;border-left:2px solid var(--primary-border);padding:2px 0 2px 10px",
-																)}
-															>
-																{c.snippet}
-															</div>
-														) : null;
-													})}
+													<AnimatePresence>
+														{m.cites.map((c, j) => {
+															const key = i + "-" + j;
+															return advCiteOpen === key ? (
+																<motion.div
+																	key={"snip" + j}
+																	initial={reduce ? { opacity: 1 } : { opacity: 0, height: 0 }}
+																	animate={{ opacity: 1, height: "auto" }}
+																	exit={{ opacity: 0, height: 0 }}
+																	style={{
+																		maxWidth: "88%",
+																		fontSize: "12.5px",
+																		lineHeight: 1.55,
+																		color: "var(--muted)",
+																		fontStyle: "italic",
+																		borderLeft: "2px solid var(--primary-border)",
+																		padding: "4px 0 4px 10px",
+																		overflow: "hidden",
+																	}}
+																>
+																	{c.snippet}
+																</motion.div>
+															) : null;
+														})}
+													</AnimatePresence>
 												</>
 											)}
-										</div>
+										</motion.div>
 									);
 								})}
+
 								{advTyping && (
 									<div
-										style={s(
-											"display:inline-flex;gap:4px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px 12px 12px 4px;padding:11px 14px;width:fit-content",
-										)}
+										role="status"
+										aria-label="Advisor is typing"
+										style={{
+											display: "inline-flex",
+											gap: "5px",
+											background: "var(--surface-2)",
+											border: "1px solid var(--border)",
+											borderRadius: "12px 12px 12px 4px",
+											padding: "12px 14px",
+											width: "fit-content",
+										}}
 									>
-										<span
-											style={s(
-												"width:6px;height:6px;border-radius:50%;background:var(--faint);animation:kldot 1.2s infinite",
-											)}
-										></span>
-										<span
-											style={s(
-												"width:6px;height:6px;border-radius:50%;background:var(--faint);animation:kldot 1.2s .15s infinite",
-											)}
-										></span>
-										<span
-											style={s(
-												"width:6px;height:6px;border-radius:50%;background:var(--faint);animation:kldot 1.2s .3s infinite",
-											)}
-										></span>
+										<span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "var(--muted)", animation: "kldot 1.2s infinite" }} />
+										<span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "var(--muted)", animation: "kldot 1.2s .15s infinite" }} />
+										<span style={{ width: "6px", height: "6px", borderRadius: "50%", background: "var(--muted)", animation: "kldot 1.2s .3s infinite" }} />
 									</div>
 								)}
 							</div>
+
 							{genaiOff ? (
 								<div
-									style={s(
-										"padding:12px 14px;border-top:1px solid var(--border);font:500 12px 'IBM Plex Mono';color:var(--warning-ink);text-align:center",
-									)}
+									className="font-mono"
+									style={{
+										padding: "12px 14px",
+										borderTop: "1px solid var(--border)",
+										fontSize: "12px",
+										color: "var(--warning-ink)",
+										textAlign: "center",
+									}}
 								>
-									Advisor nonaktif — fitur AI belum aktif di server.
+									Advisor disabled: AI features are not active on the server.
 								</div>
 							) : (
 								<div
-									style={s(
-										"display:flex;gap:8px;padding:12px 14px;border-top:1px solid var(--border)",
-									)}
+									style={{
+										display: "flex",
+										gap: "8px",
+										padding: "12px 14px",
+										borderTop: "1px solid var(--border)",
+									}}
 								>
 									<input
 										type="text"
 										value={advInput}
 										onChange={(e) => setAdvInput(e.target.value)}
 										onKeyDown={(e) => {
-											if (e.key === "Enter" && advInput.trim())
-												advSend(advInput.trim());
+											if (e.key === "Enter" && advInput.trim()) advSend(advInput.trim());
 										}}
-										placeholder="Tulis pertanyaan…"
-										aria-label="Pertanyaan untuk Advisor"
-										style={s(
-											"flex:1;min-width:0;background:var(--surface-2);border:1px solid var(--border);border-radius:11px;padding:11px 14px;font-size:13.5px;color:var(--text);outline:none",
-										)}
+										placeholder="Type a question..."
+										aria-label="Question for Advisor"
+										className="field-input"
 									/>
-									<H
-										as="button"
+									<button
+										type="button"
 										onClick={() => {
 											if (advInput.trim()) advSend(advInput.trim());
 										}}
-										aria-label="Kirim"
-										style="width:42px;height:42px;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:var(--primary);color:var(--on-primary);border:0;border-radius:11px"
-										hover="filter:brightness(1.05)"
+										aria-label="Send question"
+										className="btn-lime"
+										style={{ width: "44px", padding: 0, flexShrink: 0 }}
 									>
 										<svg
 											width="16"
@@ -1109,38 +1155,30 @@ const ImportPage = () => {
 											strokeWidth="2"
 											strokeLinecap="round"
 											strokeLinejoin="round"
+											aria-hidden="true"
 										>
-											<path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"></path>
+											<path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" />
 										</svg>
-									</H>
+									</button>
 								</div>
 							)}
 						</div>
 
 						<div
-							style={s(
-								"display:flex;align-items:flex-start;gap:8px;background:var(--warning-soft);border:1px solid var(--warning-border);border-radius:12px;padding:11px 13px",
-							)}
+							style={{
+								display: "flex",
+								alignItems: "flex-start",
+								gap: "9px",
+								background: "var(--warning-soft)",
+								border: "1px solid var(--warning-border)",
+								borderRadius: "var(--r-ctrl)",
+								padding: "12px 14px",
+							}}
 						>
-							<svg
-								width="14"
-								height="14"
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="var(--warning-ink)"
-								strokeWidth="2"
-								strokeLinecap="round"
-								style={s("flex-shrink:0;margin-top:2px")}
-							>
-								<path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path>
-							</svg>
-							<span
-								style={s(
-									"font-size:12px;line-height:1.5;color:var(--warning-ink)",
-								)}
-							>
-								Hasil AI untuk triase awal — bukan pengganti inspeksi engineer
-								berlisensi.
+							<AlertIcon color="var(--warning-ink)" size={15} />
+							<span style={{ fontSize: "12.5px", lineHeight: 1.5, color: "var(--warning-ink)" }}>
+								AI output is for initial triage only and does not replace a
+								licensed structural engineer's inspection.
 							</span>
 						</div>
 					</div>

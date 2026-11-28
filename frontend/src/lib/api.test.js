@@ -7,7 +7,7 @@ afterEach(() => {
 
 describe("validateImageFile", () => {
 	it("rejects non-image files", () => {
-		expect(validateImageFile({ type: "text/plain", size: 10 })).toMatch(/gambar/i);
+		expect(validateImageFile({ type: "text/plain", size: 10 })).toMatch(/image/i);
 	});
 	it("rejects files over 20 MB", () => {
 		expect(validateImageFile({ type: "image/png", size: MAX_IMAGE_BYTES + 1 })).toMatch(/20 MB/);
@@ -22,10 +22,10 @@ describe("predictImage error mapping", () => {
 		globalThis.fetch = vi.fn().mockResolvedValue({
 			ok: false,
 			status: 503,
-			json: async () => ({ detail: "Fitur AI belum dikonfigurasi di server." }),
+			json: async () => ({ detail: "AI features are not configured on the server." }),
 		});
 		const file = new File(["x"], "x.png", { type: "image/png" });
-		await expect(predictImage(file)).rejects.toThrow(/belum dikonfigurasi/i);
+		await expect(predictImage(file)).rejects.toThrow(/not configured/i);
 	});
 });
 

@@ -1,14 +1,20 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { s } from "../lib/style";
-import { StatusIcon } from "../lib/ui";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { AlertIcon, StatusIcon } from "../lib/ui";
 import { WS_URL } from "../lib/api";
+import {
+	MagneticButton,
+	Reveal,
+	WordReveal,
+} from "../components/animations/MotionPrimitives";
 
 const THRESHOLD = 70;
-const FPS_TARGET = 10; // kirim frame tiap 100ms
+const FPS_TARGET = 10;
 
 const Live = () => {
 	const navigate = useNavigate();
+	const reduce = useReducedMotion();
 	const [status, setStatus] = useState("idle"); // idle | requesting | connected | error
 	const [det, setDet] = useState(null); // { label, confidence, gradcam }
 	const [fps, setFps] = useState(0);
@@ -50,7 +56,6 @@ const Live = () => {
 		}
 	}, []);
 
-	// Hitung FPS (frame terproses per detik) dari balasan server.
 	useEffect(() => {
 		fpsTimerRef.current = setInterval(() => {
 			setFps(fpsCountRef.current);
@@ -59,7 +64,6 @@ const Live = () => {
 		return () => clearInterval(fpsTimerRef.current);
 	}, []);
 
-	// Pasang stream kamera ke elemen <video> begitu panel connected ter-mount.
 	useEffect(() => {
 		if (status === "connected" && streamRef.current && videoRef.current) {
 			videoRef.current.srcObject = streamRef.current;
@@ -86,7 +90,7 @@ const Live = () => {
 				});
 			},
 			"image/jpeg",
-			0.8
+			0.8,
 		);
 	}, []);
 
@@ -99,11 +103,15 @@ const Live = () => {
 		setDet(null);
 
 		try {
-			const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+			const stream = await navigator.mediaDevices.getUserMedia({
+				video: { facingMode: "environment" },
+			});
 			streamRef.current = stream;
 		} catch {
 			setStatus("error");
-			setErrorMsg("Tidak bisa mengakses kamera. Izinkan akses kamera lalu coba lagi.");
+			setErrorMsg(
+				"Cannot access the camera. Allow camera permissions and try again.",
+			);
 			return;
 		}
 
@@ -112,7 +120,7 @@ const Live = () => {
 			ws = new WebSocket(WS_URL);
 		} catch {
 			setStatus("error");
-			setErrorMsg("Gagal membuka koneksi ke server.");
+			setErrorMsg("Failed to open connection to the server.");
 			stop(false);
 			return;
 		}
@@ -132,12 +140,14 @@ const Live = () => {
 				setFrames((f) => f + 1);
 				if (data.label === "Positive") setPositives((p) => p + 1);
 			} catch {
-				/* abaikan frame non-JSON */
+				/* ignore non-JSON frame */
 			}
 		};
 		ws.onerror = () => {
 			setStatus("error");
-			setErrorMsg("Gagal terhubung ke backend. Pastikan server berjalan dan alamat WS benar.");
+			setErrorMsg(
+				"Failed to reach backend. Ensure the server is running and WS URL is valid.",
+			);
 			stop(false);
 		};
 		ws.onclose = () => {
@@ -149,153 +159,678 @@ const Live = () => {
 	const pos = det && det.label === "Positive";
 	const connected = status === "connected";
 	const uncertain = connected && det && conf < THRESHOLD;
-	const dotColor = !connected || !det ? "var(--surface-3)" : uncertain ? "var(--warning)" : pos ? "var(--danger)" : "var(--success)";
-	const dotHalo = uncertain ? "var(--warning-soft)" : pos ? "var(--danger-soft)" : "var(--success-soft)";
+	const dotColor =
+		!connected || !det
+			? "var(--border-strong)"
+			: uncertain
+				? "var(--warning)"
+				: pos
+					? "var(--danger)"
+					: "var(--success)";
 	const barBg = uncertain
 		? "linear-gradient(90deg,var(--warning),var(--warning-ink))"
 		: pos
-		? "linear-gradient(90deg,var(--warning),var(--danger))"
-		: "linear-gradient(90deg,var(--primary),var(--success))";
+			? "linear-gradient(90deg,var(--warning),var(--danger))"
+			: "linear-gradient(90deg,var(--primary),var(--success))";
 
 	const wsMap = {
-		idle: { l: "WS SIAP", c: "var(--faint)", p: "none" },
-		requesting: { l: "MENGHUBUNGKAN", c: "var(--warning-ink)", p: "klpulse 1s infinite" },
-		connected: { l: "WS TERSAMBUNG", c: "var(--success-ink)", p: "klpulse 2s infinite" },
-		error: { l: "WS TERPUTUS", c: "var(--danger-ink)", p: "none" },
+		idle: { l: "WS READY", c: "#D3E6DF", dot: "#9EB5AC" },
+		requesting: { l: "CONNECTING", c: "#FDE68A", dot: "#FBBF24" },
+		connected: { l: "WS CONNECTED", c: "#B7F34D", dot: "#B7F34D" },
+		error: { l: "WS DISCONNECTED", c: "#FCA5A5", dot: "#F87171" },
 	};
-	const ws = wsMap[status] || wsMap.idle;
-	const heatOpacity = connected && det && det.gradcam && showCam ? camOp / 100 : 0;
+	const wsState = wsMap[status] || wsMap.idle;
+	const heatOpacity =
+		connected && det && det.gradcam && showCam ? camOp / 100 : 0;
 
 	return (
-		<div>
+		<div className="workspace-page">
 			<canvas ref={canvasRef} style={{ display: "none" }} />
-			<section style={s("max-width:1240px;margin:0 auto;padding:clamp(24px,4vw,44px) clamp(16px,4vw,40px) clamp(48px,6vw,72px)")}>
-				<div style={s("display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:22px")}>
-					<div>
-						<div style={s("font:600 12px 'IBM Plex Mono';color:var(--primary-ink);letter-spacing:.06em")}>LIVE · REAL-TIME</div>
-						<h1 style={s("font-weight:600;font-size:clamp(26px,3.6vw,36px);letter-spacing:-.02em;margin:8px 0 0;color:var(--text)")}>Deteksi langsung dari kamera</h1>
-					</div>
-					<div style={s("display:flex;gap:10px;flex-wrap:wrap")}>
-						<div style={s(`display:inline-flex;align-items:center;gap:7px;background:var(--surface);border:1px solid var(--border);border-radius:100px;padding:8px 14px;font:600 12px 'IBM Plex Mono';color:${ws.c}`)}>
-							<span style={s(`width:7px;height:7px;border-radius:50%;background:${ws.c};animation:${ws.p}`)}></span>{ws.l}
+			<section className="container">
+				<Reveal>
+					<div className="page-hero-band">
+						<div>
+							<div className="hero-kicker-dark">Live monitor · Real-time WebSocket</div>
+							<h1 className="page-hero-title">
+								<WordReveal segments={[{ text: "Real-time camera detection" }]} />
+							</h1>
+							<p className="page-hero-lead">
+								Point your camera at a concrete surface. Wavelet-CNN processes up
+								to 10 frames per second with live Grad-CAM heatmaps directly in the
+								browser.
+							</p>
 						</div>
-						<div style={s("display:inline-flex;align-items:center;gap:7px;background:var(--surface);border:1px solid var(--border);border-radius:100px;padding:8px 14px;font:600 12px 'IBM Plex Mono';color:var(--text-2)")}>{connected ? fps.toFixed(1) : "—"} FPS</div>
+						<div className="page-hero-meta">
+							<div className="dark-pill" style={{ color: wsState.c }}>
+								<span
+									style={{
+										width: "8px",
+										height: "8px",
+										borderRadius: "50%",
+										background: wsState.dot,
+									}}
+									aria-hidden="true"
+								/>
+								{wsState.l}
+							</div>
+							<div className={connected ? "pill-lime tabular" : "dark-pill tabular"}>
+								{connected ? fps.toFixed(1) : "0.0"} FPS
+							</div>
+						</div>
 					</div>
-				</div>
+				</Reveal>
 
-				<div style={s("display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start")}>
+				<div className="workspace-grid">
 					{/* FEED PANEL */}
-					<div style={s("flex:2 1 480px;min-width:300px;background:var(--surface);border:1px solid var(--border);border-radius:18px;overflow:hidden;box-shadow:var(--shadow-sm)")}>
+					<div className="panel-card cal-ticks">
 						{status === "idle" && (
-							<div style={s("aspect-ratio:16/10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:32px;text-align:center")}>
-								<div style={s("width:64px;height:64px;border-radius:18px;background:var(--primary-soft);border:1px solid var(--primary-border);display:flex;align-items:center;justify-content:center;color:var(--primary-ink)")}>
-									<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M23 7l-7 5 7 5V7z"></path><rect x="1" y="5" width="15" height="14" rx="2"></rect></svg>
+							<div
+								className="console-viewport"
+								style={{
+									aspectRatio: "16/10",
+									display: "flex",
+									flexDirection: "column",
+									alignItems: "center",
+									justifyContent: "center",
+									gap: "16px",
+									padding: "32px",
+									textAlign: "center",
+								}}
+							>
+								<div className="lime-icon-circle" style={{ width: "64px", height: "64px" }}>
+									<svg
+										width="28"
+										height="28"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										strokeWidth="1.9"
+										strokeLinecap="round"
+										strokeLinejoin="round"
+										aria-hidden="true"
+									>
+										<path d="M23 7l-7 5 7 5V7z" />
+										<rect x="1" y="5" width="15" height="14" rx="2" />
+									</svg>
 								</div>
-								<div><div style={s("font-weight:600;font-size:17px;color:var(--text)")}>Kamera belum aktif</div><div style={s("color:var(--muted);font-size:14px;margin-top:5px;max-width:340px")}>Arahkan kamera ke permukaan beton — model menganalisis hingga 10 frame per detik.</div></div>
-								<button onClick={startLive} style={s("display:inline-flex;align-items:center;gap:8px;background:var(--primary);color:var(--on-primary);border:0;font-weight:600;font-size:15px;padding:14px 24px;border-radius:12px;box-shadow:var(--shadow-sm)")}>
-									<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"></path></svg>Mulai kamera
-								</button>
+								<div>
+									<div style={{ fontWeight: 700, fontSize: "18px", color: "#FFFFFF" }}>
+										Camera inactive
+									</div>
+									<div
+										style={{
+											color: "#D3E6DF",
+											fontSize: "14px",
+											marginTop: "6px",
+											maxWidth: "380px",
+											lineHeight: 1.55,
+										}}
+									>
+										Point the camera at a concrete surface. The model analyzes up
+										to 10 frames per second over WebSocket.
+									</div>
+								</div>
+								<div style={{ display: "flex", gap: "10px", flexWrap: "wrap", justifyContent: "center" }}>
+									<MagneticButton onClick={startLive} className="btn-lime">
+										<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+											<path d="M8 5v14l11-7z" />
+										</svg>
+										<span>Start camera</span>
+									</MagneticButton>
+									<button
+										type="button"
+										onClick={() => navigate("/import")}
+										className="btn-hero-ghost"
+									>
+										Upload static photo
+									</button>
+								</div>
 							</div>
 						)}
 
 						{status === "requesting" && (
-							<div style={s("aspect-ratio:16/10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:32px;text-align:center")}>
-								<div style={s("width:44px;height:44px;border-radius:50%;border:3px solid var(--surface-3);border-top-color:var(--primary);animation:klspin .8s linear infinite")}></div>
-								<div><div style={s("font-weight:600;font-size:16px;color:var(--text)")}>Meminta izin kamera & menyambung…</div><div style={s("color:var(--muted);font-size:13.5px;margin-top:5px;max-width:340px")}>Izinkan akses kamera pada dialog browser. Server gratis bisa perlu ~30 detik untuk menyala pertama kali.</div></div>
+							<div
+								role="status"
+								className="console-viewport"
+								style={{
+									aspectRatio: "16/10",
+									display: "flex",
+									flexDirection: "column",
+									alignItems: "center",
+									justifyContent: "center",
+									gap: "18px",
+									padding: "32px",
+									textAlign: "center",
+								}}
+							>
+								<div
+									style={{
+										width: "44px",
+										height: "44px",
+										borderRadius: "50%",
+										border: "3px solid rgba(255, 255, 255, 0.2)",
+										borderTopColor: "var(--lime)",
+										animation: "klspin .8s linear infinite",
+									}}
+									aria-hidden="true"
+								/>
+								<div>
+									<div style={{ fontWeight: 700, fontSize: "17px", color: "#FFFFFF" }}>
+										Requesting camera permission and connecting
+									</div>
+									<div
+										style={{
+											color: "#D3E6DF",
+											fontSize: "13.5px",
+											marginTop: "5px",
+											maxWidth: "380px",
+											lineHeight: 1.55,
+										}}
+									>
+										Allow camera access in your browser prompt. The free backend
+										can take up to ~30 seconds to wake on first connection.
+									</div>
+								</div>
 							</div>
 						)}
 
 						{status === "error" && (
-							<div style={s("aspect-ratio:16/10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:32px;text-align:center")}>
-								<div style={s("width:64px;height:64px;border-radius:18px;background:var(--danger-soft);border:1px solid var(--danger-border);display:flex;align-items:center;justify-content:center;color:var(--danger)")}>
-									<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10"></path><path d="M1 1l22 22"></path></svg>
+							<div
+								role="alert"
+								className="console-viewport"
+								style={{
+									aspectRatio: "16/10",
+									display: "flex",
+									flexDirection: "column",
+									alignItems: "center",
+									justifyContent: "center",
+									gap: "16px",
+									padding: "32px",
+									textAlign: "center",
+								}}
+							>
+								<div
+									style={{
+										width: "64px",
+										height: "64px",
+										borderRadius: "50%",
+										background: "rgba(248, 113, 113, 0.16)",
+										border: "1px solid rgba(252, 165, 165, 0.45)",
+										display: "flex",
+										alignItems: "center",
+										justifyContent: "center",
+										color: "#FCA5A5",
+									}}
+								>
+									<svg
+										width="28"
+										height="28"
+										viewBox="0 0 24 24"
+										fill="none"
+										stroke="currentColor"
+										strokeWidth="1.8"
+										strokeLinecap="round"
+										strokeLinejoin="round"
+										aria-hidden="true"
+									>
+										<path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2m5.66 0H14a2 2 0 0 1 2 2v3.34l1 1L23 7v10" />
+										<path d="M1 1l22 22" />
+									</svg>
 								</div>
-								<div><div style={s("font-weight:600;font-size:17px;color:var(--text)")}>Kamera / koneksi bermasalah</div><div style={s("color:var(--muted);font-size:14px;margin-top:5px;max-width:380px")}>{errorMsg || "Terjadi kesalahan."} Atau gunakan halaman <b style={{ color: "var(--text-2)" }}>Import</b> untuk menganalisis foto.</div></div>
-								<div style={s("display:flex;gap:10px;flex-wrap:wrap;justify-content:center")}>
-									<button onClick={startLive} style={s("background:var(--primary);color:var(--on-primary);border:0;font-weight:600;font-size:14px;padding:12px 20px;border-radius:11px")}>Coba lagi</button>
-									<button onClick={() => navigate("/import")} style={s("background:var(--surface);color:var(--text);border:1px solid var(--border-strong);font-weight:600;font-size:14px;padding:12px 20px;border-radius:11px")}>Ke halaman Import</button>
+								<div>
+									<div style={{ fontWeight: 700, fontSize: "17px", color: "#FFFFFF" }}>
+										Camera or connection issue
+									</div>
+									<div
+										style={{
+											color: "#FECACA",
+											fontSize: "14px",
+											marginTop: "6px",
+											maxWidth: "390px",
+											lineHeight: 1.55,
+										}}
+									>
+										{errorMsg || "An unexpected error occurred."} You can also
+										use the Import page to analyze static concrete photos.
+									</div>
+								</div>
+								<div style={{ display: "flex", gap: "10px", flexWrap: "wrap", justifyContent: "center" }}>
+									<MagneticButton onClick={startLive} className="btn-lime">
+										Try again
+									</MagneticButton>
+									<button
+										type="button"
+										onClick={() => navigate("/import")}
+										className="btn-hero-ghost"
+									>
+										Go to Import
+									</button>
 								</div>
 							</div>
 						)}
 
 						{connected && (
 							<>
-								<div style={s("position:relative;aspect-ratio:16/10;background:#1a1917;overflow:hidden")}>
-									<video ref={videoRef} muted playsInline style={s("position:absolute;inset:0;width:100%;height:100%;object-fit:cover")} />
+								<div
+									style={{
+										position: "relative",
+										aspectRatio: "16/10",
+										background: "#141918",
+										overflow: "hidden",
+									}}
+								>
+									<video
+										ref={videoRef}
+										muted
+										playsInline
+										style={{
+											position: "absolute",
+											inset: 0,
+											width: "100%",
+											height: "100%",
+											objectFit: "cover",
+										}}
+									/>
 									{det && det.gradcam && (
-										<img alt="Overlay Grad-CAM" src={`data:image/jpeg;base64,${det.gradcam}`} style={{ ...s("position:absolute;inset:0;width:100%;height:100%;object-fit:cover;mix-blend-mode:screen;transition:opacity .3s"), opacity: heatOpacity }} />
+										<img
+											alt="Grad-CAM Overlay"
+											src={`data:image/jpeg;base64,${det.gradcam}`}
+											style={{
+												position: "absolute",
+												inset: 0,
+												width: "100%",
+												height: "100%",
+												objectFit: "cover",
+												mixBlendMode: "screen",
+												transition: "opacity 0.25s ease",
+												opacity: heatOpacity,
+											}}
+										/>
 									)}
-									<div style={s("position:absolute;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,rgba(94,234,212,.85),transparent);animation:klscan 4.5s ease-in-out infinite")}></div>
-									<div style={s("position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px")}>
-										<div style={s("display:inline-flex;align-items:center;gap:6px;background:rgba(16,24,23,.72);backdrop-filter:blur(6px);color:#fff;font:700 11px 'IBM Plex Mono';padding:7px 11px;border-radius:8px")}><span style={s("width:7px;height:7px;border-radius:50%;background:#f43f5e;animation:klblink 1.2s infinite")}></span>LIVE</div>
-										<div style={s("display:inline-flex;align-items:center;gap:6px;background:rgba(16,24,23,.72);backdrop-filter:blur(6px);color:#fff;font:600 11px 'IBM Plex Mono';padding:7px 11px;border-radius:8px")}>{fps.toFixed(1)} FPS · {latency}ms</div>
+									<div
+										style={{
+											position: "absolute",
+											left: 0,
+											right: 0,
+											height: "2px",
+											background:
+												"linear-gradient(90deg, transparent, rgba(183, 243, 77, 0.9), transparent)",
+											animation: "klscan 4.5s ease-in-out infinite",
+										}}
+										aria-hidden="true"
+									/>
+									<div
+										style={{
+											position: "absolute",
+											top: "12px",
+											left: "12px",
+											right: "12px",
+											display: "flex",
+											justifyContent: "space-between",
+											gap: "8px",
+										}}
+									>
+										<div
+											className="font-mono"
+											style={{
+												display: "inline-flex",
+												alignItems: "center",
+												gap: "6px",
+												background: "rgba(18, 23, 22, 0.8)",
+												color: "#FFFFFF",
+												fontWeight: 700,
+												fontSize: "12px",
+												padding: "6px 10px",
+												borderRadius: "6px",
+											}}
+										>
+											<span
+												style={{
+													width: "7px",
+													height: "7px",
+													borderRadius: "50%",
+													background: "#F43F5E",
+													animation: "klblink 1.2s infinite",
+												}}
+												aria-hidden="true"
+											/>
+											LIVE
+										</div>
+										<div
+											className="font-mono tabular"
+											style={{
+												display: "inline-flex",
+												alignItems: "center",
+												gap: "6px",
+												background: "rgba(18, 23, 22, 0.8)",
+												color: "#FFFFFF",
+												fontWeight: 600,
+												fontSize: "12px",
+												padding: "6px 10px",
+												borderRadius: "6px",
+											}}
+										>
+											{fps.toFixed(1)} FPS · {latency}ms
+										</div>
 									</div>
 								</div>
-								<div style={s("display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:13px 16px;border-top:1px solid var(--border)")}>
-									<button onClick={() => setShowCam((v) => !v)} role="switch" aria-checked={showCam} style={s("display:inline-flex;align-items:center;gap:8px;background:none;border:0;padding:4px;font:600 12px 'IBM Plex Mono';color:var(--text-2)")}>
-										<span style={{ ...s("position:relative;width:34px;height:20px;border-radius:100px;transition:background .2s"), background: showCam ? "var(--primary)" : "var(--border-strong)" }}>
-											<span style={{ ...s("position:absolute;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:left .2s"), left: showCam ? "16px" : "2px" }}></span>
-										</span>GRAD-CAM
+
+								<div
+									style={{
+										display: "flex",
+										flexWrap: "wrap",
+										alignItems: "center",
+										gap: "14px",
+										padding: "12px 16px",
+										borderTop: "1px solid var(--border)",
+									}}
+								>
+									<button
+										type="button"
+										onClick={() => setShowCam((v) => !v)}
+										role="switch"
+										aria-checked={showCam}
+										style={{
+											display: "inline-flex",
+											alignItems: "center",
+											gap: "9px",
+											minHeight: "44px",
+											background: "none",
+											border: 0,
+											padding: "4px",
+											font: "600 12px var(--font-mono)",
+											color: "var(--text-2)",
+										}}
+									>
+										<span
+											style={{
+												position: "relative",
+												width: "38px",
+												height: "22px",
+												borderRadius: "100px",
+												background: showCam ? "var(--primary)" : "var(--border-strong)",
+												display: "flex",
+												alignItems: "center",
+												padding: "2px",
+												justifyContent: showCam ? "flex-end" : "flex-start",
+											}}
+										>
+											<motion.span
+												layout
+												transition={
+													reduce
+														? { duration: 0 }
+														: { type: "spring", stiffness: 450, damping: 28 }
+												}
+												style={{
+													width: "18px",
+													height: "18px",
+													borderRadius: "50%",
+													background: "#FFFFFF",
+													boxShadow: "0 1px 3px rgba(0,0,0,0.3)",
+												}}
+											/>
+										</span>
+										<span>GRAD-CAM</span>
 									</button>
-									<div style={s("flex:1;display:flex;align-items:center;gap:10px;min-width:160px")}>
-										<span style={s("font:500 11px 'IBM Plex Mono';color:var(--faint)")}>opacity</span>
-										<input type="range" min="0" max="100" value={camOp} onChange={(e) => setCamOp(Number(e.target.value))} aria-label="Opasitas heatmap" style={s("flex:1;accent-color:var(--primary);height:5px")} />
-										<span style={s("font:600 11px 'IBM Plex Mono';color:var(--primary-ink);min-width:34px;text-align:right")}>{camOp}%</span>
+
+									<div
+										style={{
+											flex: 1,
+											display: "flex",
+											alignItems: "center",
+											gap: "10px",
+											minWidth: "160px",
+										}}
+									>
+										<label
+											htmlFor="live-opacity"
+											className="font-mono"
+											style={{ fontSize: "12px", color: "var(--muted)" }}
+										>
+											Opacity
+										</label>
+										<input
+											id="live-opacity"
+											type="range"
+											min="0"
+											max="100"
+											value={camOp}
+											onChange={(e) => setCamOp(Number(e.target.value))}
+											aria-label="Heatmap opacity"
+											style={{ flex: 1, accentColor: "var(--primary)", minHeight: "44px" }}
+										/>
+										<span
+											className="font-mono tabular"
+											style={{
+												fontSize: "12px",
+												fontWeight: 600,
+												color: "var(--primary-ink)",
+												minWidth: "36px",
+												textAlign: "right",
+											}}
+										>
+											{camOp}%
+										</span>
 									</div>
-									<button onClick={() => stop(true)} style={s("display:inline-flex;align-items:center;gap:7px;background:var(--danger-soft);color:var(--danger-ink);border:1px solid var(--danger-border);font-weight:600;font-size:13px;padding:9px 15px;border-radius:10px")}>
-										<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"></rect></svg>Hentikan
+
+									<button
+										type="button"
+										onClick={() => stop(true)}
+										className="btn-danger-soft"
+									>
+										<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+											<rect x="5" y="5" width="14" height="14" rx="2" />
+										</svg>
+										<span>Stop</span>
 									</button>
 								</div>
 							</>
 						)}
 					</div>
 
-					{/* SIDE COLUMN */}
-					<div style={s("flex:1 1 300px;min-width:280px;display:flex;flex-direction:column;gap:14px")}>
-						<div style={s("background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px;box-shadow:var(--shadow-sm)")}>
-							<div style={s("font:600 11px 'IBM Plex Mono';color:var(--faint);letter-spacing:.05em;margin-bottom:14px")}>HASIL DETEKSI · PER FRAME</div>
+					{/* SIDE TELEMETRY COLUMN */}
+					<div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+						<div className="panel-card panel-pad">
+							<div
+								className="font-mono"
+								style={{
+									fontSize: "12px",
+									fontWeight: 600,
+									color: "var(--faint)",
+									marginBottom: "14px",
+								}}
+							>
+								DETECTION RESULT · PER FRAME
+							</div>
 							{connected && det ? (
 								<>
-									<div style={s("display:flex;align-items:center;gap:11px")}>
-										<span style={{ ...s("width:12px;height:12px;border-radius:50%;transition:background .4s"), background: dotColor, boxShadow: `0 0 0 4px ${dotHalo}` }}></span>
-										<StatusIcon kind={uncertain ? "uncertain" : pos ? "crack" : "safe"} color={dotColor} size={18} />
-										<div style={s("font-weight:700;font-size:20px;color:var(--text);letter-spacing:-.01em")}>{pos ? "Retak terdeteksi" : "Tidak ada retak"}</div>
-										<div style={{ ...s("margin-left:auto;font:700 28px 'IBM Plex Sans';letter-spacing:-.02em;transition:color .4s"), color: dotColor }}>{Math.round(conf)}<span style={{ fontSize: "15px" }}>%</span></div>
+									<div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+										<StatusIcon
+											kind={uncertain ? "uncertain" : pos ? "crack" : "safe"}
+											color={dotColor}
+											size={20}
+										/>
+										<div
+											style={{
+												fontWeight: 700,
+												fontSize: "19px",
+												color: "var(--text)",
+											}}
+										>
+											{pos ? "Crack detected" : "No crack detected"}
+										</div>
+										<div
+											className="tabular font-display"
+											style={{
+												marginLeft: "auto",
+												fontWeight: 700,
+												fontSize: "28px",
+												color: dotColor,
+											}}
+										>
+											{Math.round(conf)}
+											<span style={{ fontSize: "15px" }}>%</span>
+										</div>
 									</div>
-									<div style={s("height:8px;background:var(--surface-3);border-radius:5px;margin-top:14px;position:relative;overflow:hidden")}><div style={{ ...s("position:absolute;left:0;top:0;bottom:0;border-radius:5px;transition:width .5s,background .5s"), width: conf + "%", background: barBg }}></div></div>
-									<div style={s("display:flex;justify-content:space-between;font:500 10.5px 'IBM Plex Mono';color:var(--faint);margin-top:7px")}><span>confidence</span><span>{det.label + (pos ? " · Retak" : " · Aman")}</span></div>
+									<div
+										style={{
+											height: "8px",
+											background: "var(--surface-3)",
+											borderRadius: "4px",
+											marginTop: "14px",
+											overflow: "hidden",
+										}}
+									>
+										<motion.div
+											animate={{ width: `${conf}%` }}
+											transition={{ duration: reduce ? 0 : 0.35, ease: [0.22, 1, 0.36, 1] }}
+											style={{
+												height: "100%",
+												borderRadius: "4px",
+												background: barBg,
+											}}
+										/>
+									</div>
+									<div
+										className="font-mono"
+										style={{
+											display: "flex",
+											justifyContent: "space-between",
+											fontSize: "12px",
+											color: "var(--muted)",
+											marginTop: "8px",
+										}}
+									>
+										<span>confidence</span>
+										<span>{det.label + (pos ? " (Crack)" : " (Safe)")}</span>
+									</div>
 								</>
 							) : (
 								<>
-									<div style={s("display:flex;align-items:center;gap:11px")}>
-										<span style={s("width:12px;height:12px;border-radius:50%;background:var(--surface-3)")}></span>
-										<div style={s("font-weight:600;font-size:16px;color:var(--faint)")}>Menunggu kamera</div>
+									<div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+										<span
+											style={{
+												width: "10px",
+												height: "10px",
+												borderRadius: "50%",
+												background: "var(--surface-3)",
+											}}
+											aria-hidden="true"
+										/>
+										<div style={{ fontWeight: 600, fontSize: "16px", color: "var(--muted)" }}>
+											Waiting for camera
+										</div>
 									</div>
-									<div style={s("height:8px;background:var(--surface-3);border-radius:5px;margin-top:14px")}></div>
-									<div style={s("font:500 10.5px 'IBM Plex Mono';color:var(--faint);margin-top:7px")}>confidence —</div>
+									<div
+										style={{
+											height: "8px",
+											background: "var(--surface-3)",
+											borderRadius: "4px",
+											marginTop: "14px",
+										}}
+									/>
+									<div className="font-mono" style={{ fontSize: "12px", color: "var(--faint)", marginTop: "8px" }}>
+										confidence: no frames yet
+									</div>
 								</>
 							)}
 						</div>
 
-						{uncertain && (
-							<div style={s("background:var(--warning-soft);border:1px solid var(--warning-border);border-radius:16px;padding:16px 18px;display:flex;gap:12px;align-items:flex-start")}>
-								<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--warning-ink)" strokeWidth="2" strokeLinecap="round" style={s("flex-shrink:0;margin-top:2px")}><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path></svg>
-								<div><div style={s("font-weight:600;font-size:14px;color:var(--warning-ink)")}>Model ragu (&lt; {THRESHOLD}%)</div><div style={s("font-size:13px;line-height:1.5;color:var(--warning-ink);opacity:.85;margin-top:3px")}>Ambil foto &amp; analisis di halaman Import untuk second opinion Gemini Vision.</div></div>
-							</div>
-						)}
+						<AnimatePresence>
+							{uncertain && (
+								<motion.div
+									initial={reduce ? { opacity: 1 } : { opacity: 0, y: 8 }}
+									animate={{ opacity: 1, y: 0 }}
+									exit={{ opacity: 0 }}
+									style={{
+										background: "var(--warning-soft)",
+										border: "1px solid var(--warning-border)",
+										borderRadius: "var(--r-card)",
+										padding: "16px 18px",
+										display: "flex",
+										gap: "12px",
+										alignItems: "flex-start",
+									}}
+								>
+									<AlertIcon color="var(--warning-ink)" size={18} />
+									<div>
+										<div style={{ fontWeight: 600, fontSize: "14px", color: "var(--warning-ink)" }}>
+											Model uncertain (&lt; {THRESHOLD}%)
+										</div>
+										<div style={{ fontSize: "13px", lineHeight: 1.5, color: "var(--warning-ink)", marginTop: "3px" }}>
+											Take a still photo and analyze it on the Import page for a
+											Gemini Vision second opinion.
+										</div>
+									</div>
+								</motion.div>
+							)}
+						</AnimatePresence>
 
-						<div style={s("background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:20px;box-shadow:var(--shadow-sm)")}>
-							<div style={s("font:600 11px 'IBM Plex Mono';color:var(--faint);letter-spacing:.05em;margin-bottom:14px")}>SESI</div>
-							<div style={s("display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px")}>
-								<div><div style={s("font:600 20px 'IBM Plex Mono';color:var(--text)")}>{frames}</div><div style={s("font:500 10.5px 'IBM Plex Mono';color:var(--faint);margin-top:3px")}>frame</div></div>
-								<div><div style={s("font:600 20px 'IBM Plex Mono';color:var(--danger)")}>{positives}</div><div style={s("font:500 10.5px 'IBM Plex Mono';color:var(--faint);margin-top:3px")}>retak</div></div>
-								<div><div style={s("font:600 20px 'IBM Plex Mono';color:var(--text)")}>{latency}<span style={{ fontSize: "12px" }}>ms</span></div><div style={s("font:500 10.5px 'IBM Plex Mono';color:var(--faint);margin-top:3px")}>latensi</div></div>
+						<div className="dark-telemetry-card">
+							<div
+								className="font-mono"
+								style={{
+									fontSize: "12px",
+									fontWeight: 600,
+									color: "#B7F34D",
+									marginBottom: "14px",
+								}}
+							>
+								SESSION TELEMETRY
+							</div>
+							<div className="dark-telemetry-grid">
+								<div className="dark-telemetry-cell">
+									<div className="font-mono tabular" style={{ fontWeight: 700, fontSize: "22px", color: "#B7F34D" }}>
+										{frames}
+									</div>
+									<div className="font-mono" style={{ fontSize: "12px", color: "#D3E6DF", marginTop: "3px" }}>
+										frames
+									</div>
+								</div>
+								<div className="dark-telemetry-cell">
+									<div
+										className="font-mono tabular"
+										style={{
+											fontWeight: 700,
+											fontSize: "22px",
+											color: positives > 0 ? "#FCA5A5" : "#FFFFFF",
+										}}
+									>
+										{positives}
+									</div>
+									<div className="font-mono" style={{ fontSize: "12px", color: "#D3E6DF", marginTop: "3px" }}>
+										cracks
+									</div>
+								</div>
+								<div className="dark-telemetry-cell">
+									<div className="font-mono tabular" style={{ fontWeight: 700, fontSize: "22px", color: "#FFFFFF" }}>
+										{latency}
+										<span style={{ fontSize: "12px" }}>ms</span>
+									</div>
+									<div className="font-mono" style={{ fontSize: "12px", color: "#D3E6DF", marginTop: "3px" }}>
+										latency
+									</div>
+								</div>
 							</div>
 						</div>
 
-						<div style={s("display:flex;align-items:flex-start;gap:8px;background:var(--warning-soft);border:1px solid var(--warning-border);border-radius:12px;padding:11px 13px")}>
-							<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--warning-ink)" strokeWidth="2" strokeLinecap="round" style={s("flex-shrink:0;margin-top:2px")}><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path></svg>
-							<span style={s("font-size:12px;line-height:1.5;color:var(--warning-ink)")}>Hasil AI untuk triase awal — bukan pengganti inspeksi engineer berlisensi.</span>
+						<div
+							style={{
+								display: "flex",
+								alignItems: "flex-start",
+								gap: "9px",
+								background: "var(--warning-soft)",
+								border: "1px solid var(--warning-border)",
+								borderRadius: "var(--r-ctrl)",
+								padding: "12px 14px",
+							}}
+						>
+							<AlertIcon color="var(--warning-ink)" size={15} />
+							<span style={{ fontSize: "12.5px", lineHeight: 1.5, color: "var(--warning-ink)" }}>
+								AI output is for initial triage only and does not replace a
+								licensed structural engineer's inspection.
+							</span>
 						</div>
 					</div>
 				</div>

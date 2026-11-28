@@ -10,8 +10,8 @@ describe("Home page", () => {
 				<Home />
 			</MemoryRouter>
 		);
-		expect(screen.getByText(/Pertanyaan umum/)).toBeTruthy();
-		expect(screen.getByText(/Cara kerja/i)).toBeTruthy();
-		expect(screen.getByRole("button", { name: /Mulai deteksi/i })).toBeTruthy();
+		expect(screen.getByText(/Frequently asked/i)).toBeTruthy();
+		expect(screen.getByText(/How it works/i)).toBeTruthy();
+		expect(screen.getByRole("button", { name: /Start detection/i })).toBeTruthy();
 	});
 });
