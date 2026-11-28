@@ -100,9 +100,11 @@ def answer(question: str, detection_context: str | None = None, k: int = 4) -> d
             ("system", SYSTEM_PROMPT),
             (
                 "human",
-                "KONTEKS:\n{context}\n\n"
-                "KONTEKS DETEKSI (opsional): {detection}\n\n"
-                "PERTANYAAN: {question}",
+                (
+                    "KONTEKS:\n{context}\n\n"
+                    "KONTEKS DETEKSI (opsional): {detection}\n\n"
+                    "PERTANYAAN: {question}"
+                ),
             ),
         ]
     )

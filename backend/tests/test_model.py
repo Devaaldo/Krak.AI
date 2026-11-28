@@ -23,7 +23,7 @@ def _model():
         import model
 
         return model
-    except Exception as exc:  # torch tak terinstall / bobot tak ada
+    except Exception as exc:  # noqa: BLE001 - torch tak terinstall / bobot tak ada
         pytest.skip(f"torch/bobot model tidak tersedia: {exc}")
 
 

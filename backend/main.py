@@ -5,6 +5,7 @@ import os
 import time
 from contextlib import asynccontextmanager
 from io import BytesIO
+from typing import Annotated
 
 from dotenv import load_dotenv
 from fastapi import (
@@ -26,13 +27,13 @@ from slowapi.util import get_remote_address
 
 load_dotenv()
 
-from agent import run_agent  # noqa: E402
-from llm import LLMNotConfigured, text_llm_available, vision_available  # noqa: E402
-from model import predict  # noqa: E402
-from rag import answer as rag_answer  # noqa: E402
-from rag import build_index  # noqa: E402
-from report import generate_report  # noqa: E402
-from vlm import maybe_second_opinion  # noqa: E402
+from agent import run_agent
+from llm import LLMNotConfigured, text_llm_available, vision_available
+from model import predict
+from rag import answer as rag_answer
+from rag import build_index
+from report import generate_report
+from vlm import maybe_second_opinion
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("krak-ai")
@@ -50,13 +51,13 @@ async def lifespan(_app: FastAPI):
     try:
         predict(_dummy_png_bytes())
         logger.info("Model warmup selesai.")
-    except Exception as exc:  # pragma: no cover - best effort
+    except Exception as exc:  # noqa: BLE001  # pragma: no cover - best effort
         logger.warning("Warmup model gagal: %s", exc)
     # Build index RAG (opsional; butuh deps GenAI + unduh model embedding).
     try:
         build_index()
         logger.info("FAISS index knowledge base siap.")
-    except Exception as exc:  # pragma: no cover - best effort
+    except Exception as exc:  # noqa: BLE001  # pragma: no cover - best effort
         logger.warning("Build index RAG dilewati: %s", exc)
     yield
 
@@ -98,7 +99,7 @@ try:
         os.path.join(os.path.dirname(__file__), "model_meta.json"), encoding="utf-8"
     ) as _f:
         MODEL_META = json.load(_f)
-except Exception:  # pragma: no cover - metadata opsional
+except Exception:  # noqa: BLE001  # pragma: no cover - metadata opsional
     MODEL_META = None
 
 
@@ -255,9 +256,9 @@ def report(request: Request, req: ReportRequest):
 @limiter.limit("10/minute")
 async def agent_endpoint(
     request: Request,
-    message: str = Form(...),
-    history: str = Form("[]"),
-    file: UploadFile | None = File(None),
+    message: Annotated[str, Form()],
+    history: Annotated[str, Form()] = "[]",
+    file: Annotated[UploadFile | None, File()] = None,
 ):
     image_bytes = None
     if file is not None:

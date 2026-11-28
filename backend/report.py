@@ -7,7 +7,7 @@ rekomendasi konsisten dengan basis pengetahuan teknik retak.
 """
 
 from llm import LLMNotConfigured, get_chat_llm, text_llm_available
-from rag import retrieve, _format_context
+from rag import _format_context, retrieve
 
 REPORT_SYSTEM_PROMPT = (
     "Kamu insinyur inspeksi yang menulis laporan ringkas dan profesional dalam "
@@ -57,9 +57,11 @@ def generate_report(
             ("system", REPORT_SYSTEM_PROMPT),
             (
                 "human",
-                "HASIL DETEKSI:\n{detection}\n\n"
-                "KONTEKS PENGETAHUAN:\n{context}\n\n"
-                "Tulis laporan inspeksi sesuai struktur yang diminta.",
+                (
+                    "HASIL DETEKSI:\n{detection}\n\n"
+                    "KONTEKS PENGETAHUAN:\n{context}\n\n"
+                    "Tulis laporan inspeksi sesuai struktur yang diminta."
+                ),
             ),
         ]
     )

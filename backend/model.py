@@ -1,14 +1,15 @@
 import os
 import threading
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
-import torchvision.transforms as T
+from io import BytesIO
+
+import cv2
 import numpy as np
 import pywt
-import cv2
+import torch
+import torch.nn.functional as F
+import torchvision.transforms as T
 from PIL import Image
-from io import BytesIO
+from torch import nn
 
 MODEL_PATH = os.path.join(os.path.dirname(__file__), "best_model.pth")
 
@@ -64,7 +65,7 @@ transform = T.Compose([T.Grayscale(), T.Resize((128, 128)), T.ToTensor()])
 
 def apply_dwt(tensor_img):
     img = tensor_img.squeeze(0).numpy()
-    LL1, (LH1, HL1, HH1) = pywt.dwt2(img, "haar")
+    LL1, _ = pywt.dwt2(img, "haar")
     LL2, (LH2, HL2, HH2) = pywt.dwt2(LL1, "haar")
     subbands = np.stack([LL2, LH2, HL2, HH2], axis=0)
     for i in range(4):

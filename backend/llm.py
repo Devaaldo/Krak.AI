@@ -11,7 +11,10 @@ diterjemahkan jadi HTTP 503 oleh layer API.
 """
 
 import functools
+import logging
 import os
+
+logger = logging.getLogger(__name__)
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
@@ -55,8 +58,8 @@ def _ensure_llm_cache():
         from langchain_core.globals import set_llm_cache
 
         set_llm_cache(InMemoryCache())
-    except Exception:  # pragma: no cover - cache opsional
-        pass
+    except Exception as exc:  # noqa: BLE001  # pragma: no cover - cache opsional
+        logger.debug("Optional LLM cache unavailable: %s", exc)
     _cache_enabled = True
 
 

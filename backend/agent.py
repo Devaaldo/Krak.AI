@@ -24,8 +24,9 @@ AGENT_SYSTEM = (
 
 
 def _build_tools(image_bytes):
-    import model as cnn
     from langchain_core.tools import tool
+
+    import model as cnn
     from rag import _format_context, retrieve
     from report import generate_report
 

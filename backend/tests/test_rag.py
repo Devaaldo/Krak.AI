@@ -16,7 +16,7 @@ def _safe_retrieve(query, k=3):
 
         build_index()
         return retrieve(query, k=k)
-    except Exception as exc:  # ImportError / unduh model gagal / offline
+    except Exception as exc:  # noqa: BLE001 - ImportError / unduh model gagal / offline
         pytest.skip(f"RAG deps/model embedding tidak tersedia: {exc}")
 
 

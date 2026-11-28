@@ -55,7 +55,7 @@ def _cached_describe(image_bytes: bytes) -> str | None:
         text = vision_describe(image_bytes, VLM_PROMPT)
     except LLMNotConfigured:
         return None
-    except Exception:
+    except Exception:  # noqa: BLE001
         # Jangan biarkan kegagalan VLM merusak respons deteksi inti.
         return None
     if len(_vlm_cache) < _VLM_CACHE_MAX:
